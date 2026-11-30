@@ -76,7 +76,7 @@ to the section that defines it.
 
 ```mermaid
 flowchart TD
-    T["1. A module task starts"] --> K["2. Compute key 1 and key 2"]
+    T["1. A module task starts"] --> K["2. Compute the module key and the dependency key"]
     K --> Q{"3. Saved result found?"}
     Q -- "cache hit" --> R["4. Reuse the saved result"]
     Q -- "cache miss" --> H["5. Run the hooks and save a new result when the rules allow it"]
@@ -98,8 +98,9 @@ flowchart TD
 
 Status: `decided`.
 
-Rolldown finds the saved result of a module with two keys. Each key is a hash
-of inputs. A saved result is only added, never changed. When an input
+Rolldown finds the saved result of a module with two keys: the
+[module key](../glossary.md) and the [dependency key](../glossary.md). Each key
+is a hash of inputs. A saved result is only added, never changed. When an input
 changes, a key changes, and Rolldown does not find the old saved result. Two
 inputs are not part of a key. Rolldown checks them on their own when it
 reuses a saved result: a file that an import resolved to must still exist,
@@ -109,19 +110,20 @@ notes on [a resolved file that is gone](#what-a-saved-result-holds) and on
 
 ```mermaid
 flowchart LR
-    I[Inputs known before the hooks run] --> K1[key 1]
+    I[Inputs known before the hooks run] --> K1[module key]
     K1 --> L[Dependency lists]
-    L --> K2[key 2]
+    L --> K2[dependency key]
     K1 --> S[Saved result]
     K2 --> S
 ```
 
-**Key 1** is a hash of these inputs. Rolldown knows all of them before it
-runs a hook of the module.
+**The module key** is a hash of these inputs. Rolldown knows all of them
+before it runs a hook of the module.
 
 | Input | Notes |
 | --- | --- |
-| The cache key | Rolldown puts its own version in front of the `cacheKey` that the host passes. See [Host inputs](#host-inputs). |
+| The Rolldown version | See the note below. |
+| `cacheKey` | A string that the host passes for inputs that Rolldown cannot see. See [Host inputs](#host-inputs). |
 | The options hash | See [Options hash](#options-hash). |
 | The content hash of each build dependency | See [Host inputs](#host-inputs). |
 | The module id | With `experimental.importAttributes` on, it holds the import attributes. |
@@ -129,67 +131,74 @@ runs a hook of the module.
 | The watch mode | The value that JavaScript plugins read as `this.meta.watchMode`. The JavaScript API sets it: `true` for `watch()`, `false` otherwise. |
 | The content hash of the module file | Left out when the path of the file matches `assumeUnchanged`. See [Files under `assumeUnchanged` paths](#files-under-assumeunchanged-paths). |
 
-**Why the Rolldown version is in the cache key.** A new version of Rolldown
-can change the result of a module while every other input of key 1 stays the
-same. For example, a new version changes the `transform` hook of a built-in
-Rust plugin. Rolldown has no way to track such a change. So each Rolldown
-version gets its own key 1, and a saved result from another version is not
-found.
+**Why the Rolldown version is in the module key.** A new version of Rolldown
+can change the result of a module while every other input of the module key
+stays the same. For example, a new version changes the `transform` hook of a
+built-in Rust plugin. Rolldown has no way to track such a change. So each
+Rolldown version gets its own module key, and a saved result from another
+version is not found.
+
+The Rolldown version is two values: the version of the Rust crates and the
+version of the `rolldown` package. A preview build, such as one from
+pkg.pr.new, keeps the crate version of the last release, but its package
+version has the commit in it. So each preview build also gets its own module
+key.
 
 Later, Rolldown is expected to have a cache version: a number that changes
 with every change to Rolldown that affects saved results. The cache version
-then takes the place of the Rolldown version in the cache key, and one cache
+then takes the place of the Rolldown version in the module key, and one cache
 version can serve several Rolldown versions.
 
-**Dependency lists.** Under key 1, Rolldown saves the paths of the
+**Dependency lists.** Under the module key, Rolldown saves the paths of the
 [transform dependencies](../glossary.md) of the module as one list. It saves
-paths only. The state of each file is not saved in the list. It is part of
-key 2. A module usually has one list. The list is a result of the hooks, so
-two builds with the same key 1 can give different lists. Rolldown then adds
-the new list and keeps the old one.
+paths only. The state of each file is not saved in the list. It is part of the
+dependency key. A module usually has one list. The list is a result of the
+hooks, so two builds with the same module key can give different lists.
+Rolldown then adds the new list and keeps the old one.
 
-**Key 2** is a hash of one dependency list: each path in the list, and the
-state of the file at that path.
-[Restart Validation](0001-restart-validation.md#proposed-approach) defines
-the state.
+**The dependency key** is a hash of one dependency list: each path in the
+list, and the state of the file at that path. [Restart
+Validation](0001-restart-validation.md#proposed-approach) defines the state.
 [Changes during a build](0001-restart-validation.md#changes-during-a-build)
 says when Rolldown gets the state of a registered file.
 
-**Lookup.** For a module, Rolldown computes key 1 and reads its dependency
-lists, newest first. For each list it computes key 2 and looks for a saved
-result under key 1 and key 2. It uses the first one it finds. This is a cache
-hit. Rolldown does not use a saved result when one of the two checks in
-[Keys](#keys) fails. If Rolldown finds no saved result that it can use, it
-is a cache miss: Rolldown runs the hooks.
-[Writing](#when-the-cache-is-used) says when Rolldown saves a new result.
+**Lookup.** For a module, Rolldown computes the module key and reads its
+dependency lists, newest first. For each list it computes the dependency key
+and looks for a saved result under the module key and the dependency key. It
+uses the first one it finds. This is a cache hit. Rolldown does not use a
+saved result when one of the two checks in [Keys](#keys) fails. If Rolldown
+finds no saved result that it can use, it is a cache miss: Rolldown runs the
+hooks. [Writing](#when-the-cache-is-used) says when Rolldown saves a new
+result.
 
-Key 1 and key 2 hold absolute paths, for example the module id and the paths
-in a dependency list. M3 is expected to change this, because absolute paths
-differ between worktrees.
+The module key and the dependency key hold absolute paths, for example the
+module id and the paths in a dependency list. M3 is expected to change this,
+because absolute paths differ between worktrees.
 
-For example, `a.ts` does not change, so key 1 stays the same. Its `transform`
-hook reads `theme.json`.
+For example, `a.ts` does not change, so the module key stays the same. Its
+`transform` hook reads `theme.json`.
 
 1. **First build.** `theme.json` is `{ "extends": "./base.json" }`. The hook
    registers `theme.json` and `base.json`. Rolldown saves list 1, which holds
    these two paths and the tsconfig of `a.ts`. It saves the result under
-   key 2 `d41a`.
+   the dependency key `d41a`.
 2. **A user changes `theme.json`** to `{ "color": "red" }` while Rolldown is
    stopped.
-3. **Restart.** Rolldown reads list 1 and computes key 2 from the files as
-   they are now. `theme.json` changed, so key 2 is not `d41a`, and Rolldown
-   finds no saved result. It runs the hooks. This time the hook registers
-   only `theme.json`. Rolldown saves list 2, which holds `theme.json` and the
-   tsconfig. It saves the new result under key 2 `88f0`.
+3. **Restart.** Rolldown reads list 1 and computes the dependency key from the
+   files as they are now. `theme.json` changed, so the dependency key is not
+   `d41a`, and Rolldown finds no saved result. It runs the hooks. This time
+   the hook registers only `theme.json`. Rolldown saves list 2, which holds
+   `theme.json` and the tsconfig. It saves the new result under the dependency
+   key `88f0`.
 4. **Next restart, no change.** Rolldown tries list 2 first. It gives `88f0`,
    and Rolldown uses that saved result.
-5. **The user changes `theme.json` back.** List 2 gives a key 2 with no saved
-   result. List 1 gives `d41a`, and Rolldown uses the result of the first
-   build.
+5. **The user changes `theme.json` back.** List 2 gives a dependency key with
+   no saved result. List 1 gives `d41a`, and Rolldown uses the result of the
+   first build.
 
-After step 3, key 1 holds two lists:
+After step 3, the module key holds two lists:
 
-| List | Saved in | Paths | key 2 of its saved result |
+| List | Saved in | Paths | Dependency key of its saved result |
 | --- | --- | --- | --- |
 | List 1 | Step 1 | `theme.json`, `base.json`, the tsconfig | `d41a` |
 | List 2 | Step 3 | `theme.json`, the tsconfig | `88f0` |
@@ -201,8 +210,10 @@ Status: `decided`.
 Rolldown skips the hash of a file whose path matches
 [`assumeUnchanged`](#host-inputs):
 
-- For a module file that matches, key 1 holds no content hash of the file.
-- For a path in a dependency list that matches, key 2 holds the path only.
+- For a module file that matches, the module key holds no content hash of
+  the file.
+- For a path in a dependency list that matches, the dependency key holds the
+  path only.
 
 Rolldown decides this for each file by its own path. A build dependency is
 always hashed, also when its path matches.
@@ -211,17 +222,17 @@ For example, `assumeUnchanged` is `**/node_modules/**`:
 
 | File | Role | Matches | Rolldown |
 | --- | --- | --- | --- |
-| `/proj/node_modules/react/index.js` | Module file | Yes | Leaves its content hash out of key 1 |
-| `/proj/src/a.ts` | Module file | No | Puts its content hash into key 1 |
-| `/proj/node_modules/theme-pkg/theme.json` | Transform dependency of `a.ts` | Yes | Puts only the path into key 2 |
-| `/proj/theme.json` | Transform dependency of `react/index.js` | No | Puts the path and the state into key 2 |
-| `/proj/node_modules/.pnpm/lock.yaml` | Build dependency | Yes | Hashes it. The hash is part of key 1 of every module. |
+| `/proj/node_modules/react/index.js` | Module file | Yes | Leaves its content hash out of the module key |
+| `/proj/src/a.ts` | Module file | No | Puts its content hash into the module key |
+| `/proj/node_modules/theme-pkg/theme.json` | Transform dependency of `a.ts` | Yes | Puts only the path into the dependency key |
+| `/proj/theme.json` | Transform dependency of `react/index.js` | No | Puts the path and the state into the dependency key |
+| `/proj/node_modules/.pnpm/lock.yaml` | Build dependency | Yes | Hashes it. The hash is part of the module key of every module. |
 
 ### What is stored under the keys
 
 Status: `decided`.
 
-Under key 1 and key 2, Rolldown stores one saved result.
+Under the module key and the dependency key, Rolldown stores one saved result.
 [Serialization](#serialization) defines its parts:
 
 | Part | Defined in |
@@ -261,10 +272,10 @@ forms:
 `load` and `transform`, such as `resolveId`, can call `this.addWatchFile`.
 Rolldown then [only watches the file][native-watch]. The saved result holds
 these paths, and Rolldown watches the files again when it reuses the result.
-They are not in a dependency list and not part of key 2. In a rebuild, a
-change to such a file does not make Rolldown resolve the import again
-either: the dev engine [scans only the changed paths][partial], and the HMR
-stage [takes only the modules][hmr-affected] that have the file as a
+They are not in a dependency list and not part of the dependency key. In a
+rebuild, a change to such a file does not make Rolldown resolve the import
+again either: the dev engine [scans only the changed paths][partial], and the
+HMR stage [takes only the modules][hmr-affected] that have the file as a
 transform dependency.
 
 An example. `a.ts` imports `./b`. A plugin named `theme` transforms `a.ts`,
@@ -311,7 +322,7 @@ on disk. The saved `meta` and `moduleSideEffects` values are left out. See
 }
 ```
 
-`7c1e` is key 1 and `d41a` is key 2.
+`7c1e` is the module key and `d41a` is the dependency key.
 
 ### Layout on disk
 
@@ -424,7 +435,7 @@ result is not saved. Rolldown prints a warning. How it prints the warning is
 left to the implementation.
 
 A saved result from another version of Rolldown is not found at all, because
-the Rolldown version is part of key 1. See [Keys](#keys).
+the Rolldown version is part of the module key. See [Keys](#keys).
 
 ### Removing saved results
 
@@ -432,7 +443,7 @@ Status: `proposed`.
 
 Cache data is only added, so data that is no longer used stays in the cache
 directory. For example, each change to `a.ts` adds a saved result under a new
-key 1, and a new version of Rolldown adds a new saved result for every
+the module key, and a new version of Rolldown adds a new saved result for every
 module.
 
 Rolldown removes cache data that was not used for longer than
@@ -917,12 +928,13 @@ uses Vite as the example host. The same rules apply to any other host.
 
 | Input | Provided by | Part of | A change causes a miss for | Status |
 | --- | --- | --- | --- | --- |
-| A module file in the graph | Rolldown | Key 1 | That module | `decided` |
-| A [transform dependency](../glossary.md) of a module ([`transform_dependencies`][td]) | Rolldown | Key 2 | The modules that depend on it | `decided` |
-| Normalized options ([`NormalizedBundlerOptions`][nbo]) | Rolldown | Key 1, as the [options hash](#options-hash) | Every module | `proposed` |
-| Cache key | Host, with the Rolldown version in front | Key 1 | Every module | `proposed` |
-| A [build dependency](../glossary.md) | Host | Key 1 | Every module | `proposed` |
-| The watch mode (`this.meta.watchMode`) | Rolldown | Key 1 | Every module | `decided` |
+| A module file in the graph | Rolldown | Module key | That module | `decided` |
+| A [transform dependency](../glossary.md) of a module ([`transform_dependencies`][td]) | Rolldown | Dependency key | The modules that depend on it | `decided` |
+| Normalized options ([`NormalizedBundlerOptions`][nbo]) | Rolldown | Module key, as the [options hash](#options-hash) | Every module | `proposed` |
+| The Rolldown version | Rolldown | Module key | Every module | `proposed` |
+| `cacheKey` | Host | Module key | Every module | `proposed` |
+| A [build dependency](../glossary.md) | Host | Module key | Every module | `proposed` |
+| The watch mode (`this.meta.watchMode`) | Rolldown | Module key | Every module | `decided` |
 
 A change to an input never removes cache data. It only causes a miss. Rolldown
 removes cache data only by `maxAge`. See
@@ -930,7 +942,7 @@ removes cache data only by `maxAge`. See
 
 Seen from one module, its saved result is reused only when all of these hold:
 
-1. The cache key is the same.
+1. The Rolldown version and `cacheKey` are the same.
 2. The options hash is the same.
 3. The watch mode is the same.
 4. No build dependency changed.
@@ -953,9 +965,6 @@ The first two rows of the table follow from the [M1 deliverables][m1].
 must be saved with the cache. [Side effects](#side-effects) defines which
 files are transform dependencies.
 
-The Rolldown version is also an input. It is part of the cache key. See
-[Keys](#keys).
-
 ### Options hash
 
 Status: `proposed`.
@@ -963,7 +972,8 @@ Status: `proposed`.
 Rolldown computes one hash from [`NormalizedBundlerOptions`][nbo] and from the
 `resolve` and `tsconfig` options. Rolldown uses `resolve` and `tsconfig` to
 create its resolver while it normalizes the options, so they are not in
-`NormalizedBundlerOptions`. The hash is an input of key 1. See [Keys](#keys).
+`NormalizedBundlerOptions`. The hash is an input of the module key. See
+[Keys](#keys).
 
 The hash is taken from the normalized options, not from the options as the user
 wrote them. A change in how Rolldown fills in defaults then also changes the
@@ -985,10 +995,10 @@ Rules:
   change a scan result. `rolldown()`, `watch()` and the dev engine set
   different ones.
 - **`experimental.cache`:** only `assumeCacheableHooks` is hashed. `cacheKey`
-  and `buildDependencies` are inputs of key 1 by themselves. `dir` and `maxAge`
-  do not change scan results. `assumeUnchanged` changes the form of key 1 and
-  key 2 by itself. See
-  [Files under `assumeUnchanged` paths](#files-under-assumeunchanged-paths).
+  and `buildDependencies` are inputs of the module key by themselves. `dir`
+  and `maxAge` do not change scan results. `assumeUnchanged` changes the form
+  of the module key and the dependency key by itself. See [Files under
+  `assumeUnchanged` paths](#files-under-assumeunchanged-paths).
 - **Plugins** contribute only their names, in order. Plugin options and plugin
   code are not hashed. The host must cover them as well.
 
@@ -1026,13 +1036,13 @@ experimental: {
 **`maxAge`** is the time after which Rolldown removes cache data that was not
 used. It is defined in [Removing saved results](#removing-saved-results).
 
-**`cacheKey`** is a string. Rolldown puts its own version in front of it, and
-the result is an input of key 1. See [Keys](#keys). If the string changes,
-every module is a miss.
+**`cacheKey`** is a string for inputs that Rolldown cannot see. It is an input
+of the module key. See [Keys](#keys). If the string changes, every module is a
+miss.
 
 **`buildDependencies`** is a list of file paths. The content hash of each file
-is an input of key 1. If any of them changes, every module is a miss. Rolldown
-does not follow their imports, so the host must list every file.
+is an input of the module key. If any of them changes, every module is a miss.
+Rolldown does not follow their imports, so the host must list every file.
 
 Rolldown reads the build dependencies at each scan. If one of them changed
 since the first scan of a bundler, the cache is off for that bundler until a
@@ -1061,7 +1071,7 @@ forward slashes.
 
 Status: `decided`.
 
-1. The cache key and the build dependencies together cover every input that
+1. `cacheKey` and the build dependencies together cover every input that
    Rolldown cannot see. These are the functions in the options, the plugin
    options, the plugin code, and the files and values that they read. For
    example, the host lists the config file and the files it imports as build
@@ -1121,7 +1131,7 @@ Vite cannot see every input in guarantee 1. The user covers the rest:
 - For a value that a function or a plugin hook reads when it runs, such as
   `process.env.THEME` inside a `transform` hook, the user puts it into
   `experimental.cache.cacheKey`. `process.env.NODE_ENV` needs no action,
-  because Vite puts it into the cache key itself. The variables with the
+  because Vite puts it into `cacheKey` itself. The variables with the
   `VITE_` prefix need no action, because they are part of the normalized
   config.
 - For a file that the config reads without importing it, such as with
@@ -1164,7 +1174,7 @@ The Rolldown CLI is a host too. It needs no rule of its own:
    for every module. See [Options hash](#options-hash).
 3. **Let a plugin declare the values it reads when it runs.** M1 does not track
    a value such as `process.env.THEME` that a plugin hook reads. The user must
-   put it into the cache key. A plugin could declare such values by name, so
+   put it into `cacheKey`. A plugin could declare such values by name, so
    that Rolldown tracks them. This is part of
    [M4](../milestones.md#m4-incremental-computation-granularity-and-correctness).
 
@@ -1193,7 +1203,8 @@ The Rolldown CLI is a host too. It needs no rule of its own:
    - **Possible fix:** Record, for each import, the paths that the resolver
      read and the paths that it found missing. Make them inputs of the saved
      result of the importing module. Restart Validation already gives a
-     missing tracked file the state "missing", which is part of key 2.
+     missing tracked file the state "missing", which is part of the dependency
+     key.
    - **Milestone:** [M2](../milestones.md#m2-plugin-state-and-untracked-inputs).
 
 2. **Limit the miss to the installed package that changed.**

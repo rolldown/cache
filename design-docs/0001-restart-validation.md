@@ -53,41 +53,42 @@ import resolved to a file. See
 
 Status: `decided`.
 
-Key 2 of a [saved result](../glossary.md) holds the state of each
+The dependency key of a [saved result](../glossary.md) holds the state of each
 [transform dependency](../glossary.md) of the module. The state of a file is
 the content hash of the file, or "missing" if no file exists at the path. See
 [Proposed approach](#proposed-approach).
 
 A transform dependency can change while a build runs. Without a check, the
-code and key 2 of a saved result can then come from different contents:
+code and the dependency key of a saved result can then come from different
+contents:
 
 1. A hook reads the file. The code that the hook returns comes from these
    contents.
 2. The file changes.
-3. Rolldown reads the file to get its state for key 2. It gets the state of
-   the new contents.
-4. Rolldown saves the code under this key 2. The code comes from the old
-   contents, but key 2 holds the state of the new contents.
+3. Rolldown reads the file to get its state for the dependency key. It gets
+   the state of the new contents.
+4. Rolldown saves the code under this dependency key. The code comes from the
+   old contents, but the dependency key holds the state of the new contents.
 
-In a later build, the file still has the new contents. Its state matches
-key 2, so Rolldown finds this saved result and reuses it. But the code in it
-came from the old contents, so the output is wrong.
+In a later build, the file still has the new contents. Its state matches the
+dependency key, so Rolldown finds this saved result and reuses it. But the
+code in it came from the old contents, so the output is wrong.
 
 **Two reads of one file.** The problem comes from two reads of the same
 file:
 
 - The hook's read gives the code. Rolldown does not see this read.
-- Rolldown's read gives the state for key 2.
+- Rolldown's read gives the state for the dependency key.
 
 Rolldown handles a change of the file in two ways:
 
-- **A change after both reads.** Key 2 and the code come from the same
-  contents. A later build gets the state of the changed file, so it does not
-  find this saved result.
-- **A change between the two reads.** Either read can come first, as
-  explained below. Key 2 and the code come from different contents. The
-  `mtime` check stops the save, except in the cases at the end of this
-  section that are not detected.
+- **A change after both reads.** The dependency key and the code come from the
+  same contents. A later build gets the state of the changed file, so it does
+  not find this saved result.
+- **A change between the two reads.** Either read can come first, as explained
+  below. The dependency key and the code come from different contents. The
+  `mtime` check stops the save, except in the cases at the end of this section
+  that are not detected.
 
 The diagram shows a hook that reads the file before it registers it:
 
@@ -97,10 +98,10 @@ sequenceDiagram
   participant R as Rolldown
   Note over R: The scan starts.
   H->>H: Reads theme.json.<br/>The code that it returns comes from these contents.
-  Note over H,R: A change here: key 2 and the code<br/>come from different contents.<br/>The mtime check stops the save<br/>if the change gives a newer mtime.
+  Note over H,R: A change here: the dependency key and the code<br/>come from different contents.<br/>The mtime check stops the save<br/>if the change gives a newer mtime.
   H->>R: this.addWatchFile("theme.json")
-  R->>R: Reads theme.json and gets its state for key 2.
-  Note over H,R: A change here: key 2 and the code<br/>come from the same contents.<br/>A later build does not find the saved result.
+  R->>R: Reads theme.json and gets its state for the dependency key.
+  Note over H,R: A change here: the dependency key and the code<br/>come from the same contents.<br/>A later build does not find the saved result.
   R->>R: Before the save: is the mtime plus the precision<br/>later than the start of the scan?
 ```
 
@@ -109,26 +110,27 @@ sequenceDiagram
 - a `load` or `transform` hook calls `this.addWatchFile`;
 - Rolldown adds the file itself, as it does for the tsconfig of a module.
 
-When the file is registered, Rolldown gets its state. Key 2 of the saved
-result uses this state. If the scan has not read the file yet, Rolldown
-reads it at the registration. If the scan already read it, Rolldown uses the
-state from that earlier read. See [Proposed approach](#proposed-approach).
-For example, a lookup has already read the file to compute key 2, or another
-module has already registered the file.
+When the file is registered, Rolldown gets its state. The dependency key of
+the saved result uses this state. If the scan has not read the file yet,
+Rolldown reads it at the registration. If the scan already read it, Rolldown
+uses the state from that earlier read. See [Proposed
+approach](#proposed-approach). For example, a lookup has already read the file
+to compute the dependency key, or another module has already registered the
+file.
 
 So Rolldown's read can come before or after the hook's read:
 
-- **The hook reads the file first.** A change between the two reads gives
-  key 2 the state of the new contents and the code of the old contents. A
-  later build with the new contents would reuse the wrong code.
+- **The hook reads the file first.** A change between the two reads gives the
+  dependency key the state of the new contents and the code of the old
+  contents. A later build with the new contents would reuse the wrong code.
 - **Rolldown reads the file first.** This happens when the hook registers the
-  file before it reads it, as in the example in
-  [Why this is needed](#why-this-is-needed). It also happens when the scan
-  already read the file. A change between the two reads gives key 2 the
-  state of the old contents and the code of the new contents. A later build
-  with the new contents does not find this saved result. Only a later build
-  in which the file has the old contents again, for example after an undo or
-  a `git checkout`, would reuse the wrong code.
+  file before it reads it, as in the example in [Why this is
+  needed](#why-this-is-needed). It also happens when the scan already read the
+  file. A change between the two reads gives the dependency key the state of
+  the old contents and the code of the new contents. A later build with the
+  new contents does not find this saved result. Only a later build in which
+  the file has the old contents again, for example after an undo or a `git
+  checkout`, would reuse the wrong code.
 
 **The `mtime` check.** Before Rolldown saves anything for a module, it
 compares the modification time (`mtime`) of each transform dependency of the
@@ -175,19 +177,20 @@ is not stopped. With the 20 ms, the scan starts at 11:59:59.980, and the save
 is stopped.
 
 **The module file.** The `mtime` check also covers the module file when a
-`load` hook gives its code. Key 1 holds the content hash of the module file,
-unless its path matches `assumeUnchanged`. See
-[Files under `assumeUnchanged` paths](0002-persistent-scan-cache.md#files-under-assumeunchanged-paths).
-When Rolldown loads the module itself, it reads the file once and uses the
-same contents for key 1 and for the code. It reads the module file again
-even if the scan already read it as a transform dependency of another
-module. This way key 1 and the code come from one read. A module that
+`load` hook gives its code. The module key holds the content hash of the
+module file, unless its path matches `assumeUnchanged`. See [Files under
+`assumeUnchanged`
+paths](0002-persistent-scan-cache.md#files-under-assumeunchanged-paths). When
+Rolldown loads the module itself, it reads the file once and uses the same
+contents for the module key and for the code. It reads the module file again
+even if the scan already read it as a transform dependency of another module.
+This way the module key and the code come from one read. A module that
 registers the file later uses the state from this read.
 
 When the path does not match `assumeUnchanged` and a `load` hook gives the
 code, the file is read two times:
 
-1. Rolldown reads the file before any hook runs, to compute key 1.
+1. Rolldown reads the file before any hook runs, to compute the module key.
 2. The `load` hook reads the file again by itself. The code comes from this
    read.
 
@@ -209,20 +212,20 @@ example, the write kept the old `mtime`, as in verification case 5. Then the
 write comes:
 
 - The hook reads `theme.json` and registers it, and Rolldown reads it. Then
-  the user writes the new contents. Key 2 and the code come from the old
-  contents. After a restart, `theme.json` has the state of the new contents,
-  so `a.ts` runs its hooks again. This is correct.
-- The hook reads `theme.json`. Then the user writes the new contents. Then
-  the hook registers `theme.json`, and Rolldown reads it for the first time
-  in this scan. Key 2 holds the state of the new contents, but the code comes
-  from the old contents. A later build finds this saved result and reuses
-  it, which is wrong. This is the second case in the list of cases that are
-  not detected, below.
+  the user writes the new contents. The dependency key and the code come from
+  the old contents. After a restart, `theme.json` has the state of the new
+  contents, so `a.ts` runs its hooks again. This is correct.
+- The hook reads `theme.json`. Then the user writes the new contents. Then the
+  hook registers `theme.json`, and Rolldown reads it for the first time in
+  this scan. The dependency key holds the state of the new contents, but the
+  code comes from the old contents. A later build finds this saved result and
+  reuses it, which is wrong. This is the second case in the list of cases that
+  are not detected, below.
 
 **What a wrong `mtime` can do.** The `mtime` decides only one thing: whether
-Rolldown saves anything for the module. Key 2 holds the state of each file,
-not its `mtime`, and a lookup reads the files. So a wrong `mtime` never
-makes the cache worse than it would be without the `mtime` check:
+Rolldown saves anything for the module. The dependency key holds the state of
+each file, not its `mtime`, and a lookup reads the files. So a wrong `mtime`
+never makes the cache worse than it would be without the `mtime` check:
 
 - An `mtime` that is too old does not stop the save. The outcome is the same
   as without the `mtime` check.
@@ -297,7 +300,7 @@ This still relies on a sufficient precision estimate and does not detect content
 7. Changes during the build: A test plugin changes a file during the build. After each case, restart without further edits. Also run a second full build with the same bundler, as watch mode does. In each case, expect output that matches a clean build, both after the restart and in the second build. See [Changes during a build](#changes-during-a-build).
    - The `transform` hook of `a.ts` reads `theme.json`, rewrites it, and then registers it. Expect that Rolldown saves no result for `a.ts`.
    - The `transform` hook of `a.ts` reads and registers `theme.json`. After the hook, the test rewrites `theme.json` and sets its `mtime` to a time more than 2 seconds before the start of the scan. Expect that Rolldown saves a result for `a.ts`, and a cache miss for `a.ts` after the restart and in the second build.
-   - A `load` hook gives the code of `a.ts` and reads `a.ts` by itself. The test rewrites `a.ts` after Rolldown reads it for key 1 and before the hook reads it. Expect that Rolldown saves no result for `a.ts`.
+   - A `load` hook gives the code of `a.ts` and reads `a.ts` by itself. The test rewrites `a.ts` after Rolldown reads it for the module key and before the hook reads it. Expect that Rolldown saves no result for `a.ts`.
 8. Build correctness: After editing `theme.json`, compare the output of a build using the saved cache with a clean build using the same inputs. Expect matching output.
 9. Performance: Measure restart builds with no edits and with one edited file. Include validation, restoration, and cache-update costs, and compare total time with a build without saved cache.
 
