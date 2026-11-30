@@ -69,8 +69,9 @@ code and key 2 of a saved result can then come from different contents:
 4. Rolldown saves the code under this key 2. The code comes from the old
    contents, but key 2 holds the state of the new contents.
 
-A later build finds this saved result, because the file has the new
-contents. It then reuses code made from the old contents.
+In a later build, the file still has the new contents. Its state matches
+key 2, so Rolldown finds this saved result and reuses it. But the code in it
+came from the old contents, so the output is wrong.
 
 **Two reads of one file.** The problem comes from two reads of the same
 file:
