@@ -151,6 +151,28 @@ at 2 seconds. Each `mtime` that Rolldown reads can lower it:
 - to 10 ms, if it is not a multiple of 20 ms;
 - to 1 ms, if it is not a multiple of 2 ms.
 
+**Clock lag.** Some file systems take the `mtime` from a clock that moves
+only once per tick. This clock lags the system clock that gives the start of
+the scan:
+
+- NTFS on Windows: up to one clock tick, often 15.6 ms.
+- Linux: up to one jiffy, 1 to 10 ms. Before 6.13 every file system takes the
+  `mtime` this way. From 6.13, multigrain timestamps give a precise `mtime`
+  only when the file was queried after its last change.
+
+These `mtime` values are not round numbers, so the precision estimate goes
+down to 1 ms and does not cover the lag. A change in the first milliseconds of
+a scan can then get an `mtime` before the start of the scan. So Rolldown takes
+the start of the scan as 20 ms before the real start. A file that changed in
+the 20 ms before the scan also stops the save, and the next build saves the
+result.
+
+For example, the scan starts at 12:00:00.000. A hook rewrites `theme.json` at
+12:00:00.003. NTFS gives it the time of the last tick, 11:59:59.990. With 1 ms
+precision, 11:59:59.991 is before 12:00:00.000, so without the 20 ms the save
+is not stopped. With the 20 ms, the scan starts at 11:59:59.980, and the save
+is stopped.
+
 **The module file.** The `mtime` check also covers the module file when a
 `load` hook gives its code. Key 1 holds the content hash of the module file,
 unless its path matches `assumeUnchanged`. See
@@ -218,6 +240,9 @@ These cases are not detected:
 - A change between the two reads, when the write does not give the file a
   newer `mtime`. When Rolldown reads the file first, this gives a wrong
   result only if the file later gets the old contents again.
+- A file on a network file system, such as SMB or NFS, gets its `mtime` from
+  the clock of the server. A server clock that is more than 20 ms behind can
+  hide a change during the scan.
 
 ## Research: bundlers and task executors
 
@@ -243,6 +268,10 @@ every release or file type. Bazel is included as a build-system reference.
 ### Timestamp safety windows
 
 webpack uses `safeTime = mtime + estimated precision` to account for changes that may share the same timestamp. It trusts a matching timestamp only if `safeTime` is no later than the previous build’s start time.
+
+webpack takes the start time from `Date.now()` and adds no margin for a clock that lags. In watch mode, watchpack sets `safeTime` from `Date.now()` when a change event arrives, not from the `mtime`, so the lag does not matter there. [Source](https://github.com/webpack/watchpack/blob/main/lib/DirectoryWatcher.js).
+
+The clock that stamps file times lags the system clock on NTFS and Linux. Sources: a Microsoft engineer's [reply](https://lists.samba.org/archive/cifs-protocol/2019-November/003340.html) that NTFS uses `KeQuerySystemTime` with a resolution of 15.625 ms; [`KeQuerySystemTimePrecise`](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-kequerysystemtimeprecise), which says `KeQuerySystemTime` moves once per tick, typically 500 microseconds to 15.625 milliseconds; Linux `current_time()` in [`fs/inode.c`](https://github.com/torvalds/linux/blob/v6.13/fs/inode.c), which uses the coarse clock or the multigrain floor.
 
 This still relies on a sufficient precision estimate and does not detect content changes that preserve an old timestamp. [Source](https://github.com/webpack/webpack/blob/main/lib/FileSystemInfo.js).
 
