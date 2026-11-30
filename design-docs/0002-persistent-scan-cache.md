@@ -597,7 +597,7 @@ values that [`run_inner`][task] holds after `load_source` returns:
 | The code | `source: StrOrBytes` |
 | The module type | `module_type: ModuleType` |
 | The `meta` and `moduleSideEffects` values that `load` and `transform` returned | [0003 Saving and reuse](0003-module-meta-and-module-side-effects.md#saving-and-reuse) |
-| The sourcemaps of `load` and of each `transform` | `sourcemap_chain: Vec<SourcemapChainElement>` |
+| The sourcemaps of `load` and of each `transform`. A `transform` that returns a native MagicString without a map gets its generated map saved as a plain map | `sourcemap_chain: Vec<SourcemapChainElement>` |
 | The `declaredModuleSize` that `load` or `transform` returned. Code splitting reads it. | `declared_module_size: Option<usize>` |
 | Whether Rolldown read the file from disk | `is_read_from_disk` in [`load_source`][load_source]. Rolldown reads it again in [Side effects](#side-effects). |
 
@@ -726,14 +726,8 @@ also gets none when a cached hook does one of these:
   `moduleSideEffects` through module info.** See
   [0003 When a module gets no saved result](0003-module-meta-and-module-side-effects.md#when-a-module-gets-no-saved-result).
 
-**No cache with `experimental.nativeMagicString`.** When this option and
-sourcemaps are both on, the sourcemap of a `transform` is
-[added to the module after all modules are loaded][magic], not during the
-module task. A result saved during the task would miss it. Rolldown does not
-use the persistent cache in this mode.
-
 [Future work](#future-work) lists a possible fix for a hook that calls
-`this.load` and for `experimental.nativeMagicString`.
+`this.load`.
 
 **A module that depends on a file that the build writes.** Such a module
 never reuses its saved result. Each restart adds one more saved result for
@@ -821,13 +815,6 @@ Two things are not settled for these modules:
      calling module when the loaded module changes.
    - **Milestone:** [M2](../milestones.md#m2-plugin-state-and-untracked-inputs).
 
-2. **Use the persistent cache with `experimental.nativeMagicString`.**
-
-   - **Problem:** Rolldown does not use the persistent cache when this option
-     and sourcemaps are both on. See [Caveats](#caveats).
-   - **Possible fix:** Write the saved result after the sourcemaps are added
-     to the module, at the end of the scan.
-
 [task]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown/src/module_loader/module_task.rs#L99
 [css-styles]: https://github.com/vitejs/vite/blob/a976df388/packages/vite/src/node/plugins/css.ts#L646
 [load_source]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown/src/module_loader/module_task.rs#L255
@@ -840,7 +827,6 @@ Two things are not settled for these modules:
 [pkg]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown_resolver/src/resolver.rs#L113
 [refid]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown_common/src/file_emitter.rs#L279
 [assoc]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown_common/src/file_emitter.rs#L468
-[magic]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown/src/stages/scan_stage.rs#L241
 [glob-watch]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown_plugin_vite_import_glob/src/utils.rs#L675-L682
 [native-watch]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown_plugin/src/plugin_context/native_plugin_context.rs#L220
 [virtual-skip]: https://github.com/rolldown/rolldown/blob/2842dcd7c/crates/rolldown_plugin/src/plugin_context/transform_plugin_context.rs#L70-L75
