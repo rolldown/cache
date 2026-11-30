@@ -73,7 +73,7 @@ skipped hook.
 
 **The PostCSS config.** Vite loads the PostCSS config before the build
 starts. The file that it finds is a build dependency. Its path, or the fact
-that no file was found, is part of the cache key. So a change to the config
+that no file was found, is part of `cacheKey`. So a change to the config
 file, a new config file, and a config file in a nearer directory all cause a
 miss for every module. This does not cover the files that the config
 imports, and the files that a PostCSS plugin reads by itself. An example is
@@ -284,7 +284,7 @@ from `worker.js`. After a restart with no changes, `worker.js` and `lib.js`
 run all their hooks again in the nested build.
 
 To pass the cache options, Vite must first make the PostCSS config file of
-the main config a build dependency and a part of the cache key for the
+the main config a build dependency and a part of `cacheKey` for the
 worker config. Vite creates a new config object for each worker, and it
 loads the PostCSS config only for the main config. Also, each nested build
 would open the cache directory once more.
@@ -344,7 +344,7 @@ to that decision:
 - The result of `vite:asset` `load` depends on whether the module is an
   entry. This is not an input of a saved result.
 - `vite:wasm-helper` compiles the `.wasm` file with the Node.js that runs
-  Vite. The Node.js version is not part of the cache key.
+  Vite. The Node.js version is not an input of the module key.
 - When one module emits a file again from its saved result, and the hook of
   another module emits the same file, the `names` list of the output asset
   holds the name two times.
