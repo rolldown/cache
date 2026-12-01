@@ -87,8 +87,9 @@ Rolldown handles a change of the file in two ways:
   not find this saved result.
 - **A change between the two reads.** Either read can come first, as explained
   below. The dependency key and the code come from different contents. The
-  metadata check or the `mtime` check stops the save, except in the cases at
-  the end of this section that are not detected.
+  check of the `mtime`, size, `ctime` and inode, or the `mtime` check, stops
+  the save, except in the cases at the end of this section that are not
+  detected.
 
 The diagram shows a hook that reads the file before it registers it:
 
@@ -100,9 +101,9 @@ sequenceDiagram
   H->>H: Reads theme.json.<br/>The code that it returns comes from these contents.
   Note over H,R: A change here: the dependency key and the code<br/>come from different contents.<br/>The mtime check stops the save<br/>if the change gives a newer mtime.
   H->>R: this.addWatchFile("theme.json")
-  R->>R: Reads the metadata of theme.json.
-  Note over H,R: A change here changes the metadata.<br/>Rolldown saves nothing.
-  R->>R: After the scan: reads theme.json, then its metadata again.<br/>Is the metadata the same?<br/>Is the mtime plus the precision<br/>later than the start of the scan?
+  R->>R: Calls stat on theme.json: notes its mtime, size, ctime and inode.
+  Note over H,R: A change here changes one of these values.<br/>Rolldown saves nothing.
+  R->>R: After the scan: reads theme.json, then calls stat again.<br/>Are the four values the same?<br/>Is the mtime plus the precision<br/>later than the start of the scan?
 ```
 
 **When Rolldown gets the state.** A file is registered in one of two ways:
@@ -122,26 +123,34 @@ costs about 30 µs, and a stat about 1.5 µs. For example, `@tailwindcss/vite`
 registers every file that it scans, in each CSS transform. With 2000 files,
 reads would block the JavaScript thread for about 60 ms each time.
 
-So at the registration, Rolldown reads only the metadata of the file: the
-`mtime`, the size, and on Unix the `ctime` and the inode. One `stat` call gives
-these values. If nothing is at the path, the metadata says so. Another module
-that registers the same file later in the scan uses the same metadata, also
-when the scan read the file in the meantime. After the scan, Rolldown reads
-the file, or uses the state from a read after the registration, and then reads
-the metadata again:
+So at the registration, Rolldown does not read the contents of the file. It
+calls `stat` once, and notes four values of the file:
 
-- The metadata is the same. The file has the contents that it had at the
+| Value | What it is | Why Rolldown notes it |
+| --- | --- | --- |
+| `mtime` | The modification time: the time of the last write to the contents. | A normal write gives a new `mtime`. But a program can set the `mtime` to any value, for example back to the old one. |
+| Size | The length of the file in bytes. | A write that changes the length shows here, also when the `mtime` was set back. |
+| `ctime` (Unix only) | The change time: the time of the last change to the file, to its contents or to its attributes. It is not the creation time. | Every write gives a new `ctime`, also a write that sets the `mtime` back, and no program can set the `ctime` back. So it shows a write that keeps both the old `mtime` and the size. |
+| Inode (Unix only) | The number that the file system gives to the file. | Some tools write a new file and rename it over the old path. The path then has another file with another inode. |
+
+If nothing is at the path, Rolldown notes that. Another module that registers
+the same file later in the scan uses the same four values, also when the scan
+read the file in the meantime. After the scan, Rolldown reads the contents of
+the file, or uses the state from a read after the registration. Then it calls
+`stat` again:
+
+- All four values are the same. The file has the contents that it had at the
   registration, and the dependency key uses the state from this read.
-- The metadata is different. The file changed after the registration, and
+- One of them is different. The file changed after the registration, and
   Rolldown saves nothing for the module.
 
-The `ctime` is the time of the last change to the file or to its metadata.
-Every write changes it, also a write that sets the old `mtime` back, and no
-program can set it back. A rename over the file changes the inode. Rust's
-standard library gives no change time on Windows and on WASI. So there, a
-write that keeps both the old `mtime` and the size is not seen. On Linux, the
-`ctime` comes from the same coarse clock as the `mtime`, so two writes in one
-tick can have the same `ctime`.
+Two limits:
+
+- Rust's standard library gives no `ctime` and no inode on Windows and on
+  WASI. So there, Rolldown compares only the `mtime` and the size, and a write
+  that keeps both the old `mtime` and the size is not seen.
+- On Linux, the `ctime` comes from the same coarse clock as the `mtime`, so
+  two writes in one tick can have the same `ctime`.
 
 So Rolldown's read can come before or after the hook's read:
 
@@ -151,8 +160,9 @@ So Rolldown's read can come before or after the hook's read:
 - **Rolldown gets the state first.** This happens when the hook registers the
   file before it reads it, as in the example in [Why this is
   needed](#why-this-is-needed). It also happens when the scan already read the
-  file. When Rolldown read only the metadata, a change after the registration
-  changes the metadata, so Rolldown saves nothing. When the scan
+  file. When Rolldown noted the `mtime`, size, `ctime` and inode at the
+  registration, a change after the registration changes one of them, so
+  Rolldown saves nothing. When the scan
   already read the file, a change between the two reads gives the dependency
   key the state of the old contents and the code of the new contents. A later
   build with the new contents does not find this saved result. Only a later
@@ -238,16 +248,17 @@ example, the write kept the old `mtime`, as in verification case 5. Then the
 `mtime` check does not stop the save, and the outcome depends on when the
 write comes:
 
-- The hook reads `theme.json` and registers it, and Rolldown reads its
-  metadata. Then the user writes the new contents, before the scan ends. After
-  the scan, the metadata of `theme.json` is different, so Rolldown saves
-  nothing for `a.ts`. On Windows and on WASI, a write that also keeps the size
-  gives the same metadata. Then the dependency key holds the state of the new
+- The hook reads `theme.json` and registers it, and Rolldown notes its
+  `mtime`, size, `ctime` and inode. Then the user writes the new contents,
+  before the scan ends. After the scan, the `ctime` of `theme.json` is
+  different, so Rolldown saves nothing for `a.ts`. On Windows and on WASI,
+  Rolldown has no `ctime`, and a write that also keeps the size gives the same
+  `mtime` and size. Then the dependency key holds the state of the new
   contents, and the code comes from the old contents. This is the third case
   in the list below.
 - The hook reads `theme.json`. Then the user writes the new contents. Then the
-  hook registers `theme.json`, and Rolldown reads its metadata for the first
-  time in this scan. The dependency key holds the state of the new contents,
+  hook registers `theme.json`, and Rolldown notes its `mtime`, size, `ctime`
+  and inode for the first time in this scan. The dependency key holds the state of the new contents,
   but the code comes from the old contents. A later build finds this saved
   result and reuses it, which is wrong. This is the second case in the list of
   cases that are not detected, below.
@@ -270,15 +281,16 @@ These cases are not detected:
 
 - A transform dependency that exists when a hook reads it and is deleted
   before it is registered. Its state is "missing", and it has no `mtime` to
-  compare. A deletion after the registration changes the metadata.
+  compare. A deletion after the registration shows, because the file is no
+  longer at the path.
 - A change between the two reads, when the write does not give the file a
   newer `mtime`: when the hook reads the file first, or when the scan read the
   file before the hook did. In the second order, this gives a wrong result
-  only if the file later gets the old contents again. When Rolldown read only
-  the metadata at the registration, the metadata shows the change, except in
-  the case below.
+  only if the file later gets the old contents again. When Rolldown noted the
+  `mtime`, size, `ctime` and inode at the registration, the `ctime` shows the
+  change, except in the case below.
 - On Windows and on WASI, a write after the registration that keeps both the
-  old `mtime` and the size of the file. The metadata has no `ctime` there. On
+  old `mtime` and the size of the file. Rolldown has no `ctime` there. On
   Linux, such a write in the same clock tick as the change before it.
 - A file on a network file system, such as SMB or NFS, gets its `mtime` from
   the clock of the server. A server clock that is more than 20 ms behind can
@@ -335,8 +347,8 @@ This still relies on a sufficient precision estimate and does not detect content
 6. Shared files: Register `theme.json` as a dependency of both `a.ts` and `b.ts`. Change it while stopped. Expect that Rolldown reads it once, and a cache miss for both `a.ts` and `b.ts`.
 7. Changes during the build: A test plugin changes a file during the build. After each case, restart without further edits. Also run a second full build with the same bundler, as watch mode does. In each case, expect output that matches a clean build, both after the restart and in the second build. See [Changes during a build](#changes-during-a-build).
    - The `transform` hook of `a.ts` reads `theme.json`, rewrites it, and then registers it. Expect that Rolldown saves no result for `a.ts`.
-   - The `transform` hook of `a.ts` registers and reads `theme.json`. Then, before the hook returns, the test rewrites `theme.json` and sets its `mtime` to a time more than 2 seconds before the start of the scan. Expect that Rolldown saves no result for `a.ts`, because the metadata changed.
-   - As the case above, but the new contents have the same size, and the test sets the old `mtime` back exactly. The test makes sure that the rewrite gets another `ctime` than the fixture write: on Linux, both can fall in one tick of the coarse clock, and then no part of the metadata shows the change. It sets the `mtime` again until the `ctime` differs. On Unix, expect that Rolldown saves no result for `a.ts`, because the `ctime` changed.
+   - The `transform` hook of `a.ts` registers and reads `theme.json`. Then, before the hook returns, the test rewrites `theme.json` and sets its `mtime` to a time more than 2 seconds before the start of the scan. Expect that Rolldown saves no result for `a.ts`, because the size and the `ctime` changed.
+   - As the case above, but the new contents have the same size, and the test sets the old `mtime` back exactly. The test makes sure that the rewrite gets another `ctime` than the fixture write: on Linux, both can fall in one tick of the coarse clock, and then none of the `mtime`, size, `ctime` and inode shows the change. It sets the `mtime` again until the `ctime` differs. On Unix, expect that Rolldown saves no result for `a.ts`, because the `ctime` changed.
    - A `load` hook gives the code of `a.ts` and reads `a.ts` by itself. The test rewrites `a.ts` after Rolldown reads it for the module key and before the hook reads it. Expect that Rolldown saves no result for `a.ts`.
    - The `transform` hook of `main.ts` registers and reads `a.ts`, which is also a module, and rewrites it with an old `mtime`. Then the module task of `a.ts` reads it for its module key. Expect that Rolldown saves no result for `main.ts`.
 8. Build correctness: After editing `theme.json`, compare the output of a build using the saved cache with a clean build using the same inputs. Expect matching output.
