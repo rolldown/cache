@@ -106,6 +106,14 @@ result:
   not only the first one.
 - `css.modules.getJSON` is set, and the file is a CSS modules file. The hook
   calls this function of the user for each such file.
+- A PostCSS plugin reports a directory (a `dir-dependency` message), such as
+  the content files of Tailwind, or a lightningcss visitor reports a glob.
+  Vite registers the files that exist now, but a file that is added later
+  also changes the result, and the cache does not check which files exist.
+  This is the same case as `import.meta.glob`, for which
+  `viteImportGlobPlugin` has the cache off. With the
+  [M2](../milestones.md#m2-plugin-state-and-untracked-inputs) tracking of
+  which files exist, these modules can get a saved result again.
 - `DEBUG=vite:sourcemap` is set in dev. See
   [Debug logs in cached hooks](#debug-logs-in-cached-hooks).
 
@@ -133,26 +141,48 @@ A package manager has two kinds of files that list packages:
   the installed packages change.
 
 Vite passes the file of the second kind as a build dependency. A change to
-the installed packages then changes a key. This also covers the packages that
-the config file imports by name, such as a plugin package: Vite does not
-record those imports in `configFileDependencies`. The rule for when Vite also
-sets `assumeUnchanged: ['**/node_modules/**']` is in
+the installed packages then changes a key. This also covers the packages in
+`node_modules` that the config file imports by name, such as a plugin
+package: Vite does not record those imports in `configFileDependencies`. The
+rule for when Vite also sets `assumeUnchanged` is in
 [0002 Example: Vite](../design-docs/0002-persistent-scan-cache.md#example-vite).
 When Vite finds no file of the second kind, it turns the cache off. See
 [Caveats](#caveats).
+
+When one directory has more than one file of the second kind, Vite takes the
+newest one. Another package manager can leave its file behind, and that file
+does not change any more. For example, a project moved from Yarn 1 to pnpm,
+and `node_modules/.yarn-integrity` is still there. The last install wrote
+`node_modules/.pnpm/lock.yaml`, so Vite takes it.
+
+A workspace package that the config file imports by name is not covered by
+this file. The package manager links it into `node_modules`, but its real
+path is outside `node_modules`, and an edit to it changes no file of the
+second kind. The `bundle` and `runner` config loaders keep the import
+external, so it is not in `configFileDependencies` either. Vite passes every
+file of such a package as a build dependency, without its `node_modules` and
+the directories whose name starts with a dot. When the import resolves to a
+file of the project's own package, Vite passes only that file, not the whole
+project.
 
 When the package manager uses a patches directory, as with patch-package, every
 file in it is a build dependency. A patch changes files under `node_modules`
 without changing the lockfile.
 
-A tool can write files into `node_modules` without installing a package. Vite
-does not cover this case. For example, `prisma generate` writes the Prisma
-client to `node_modules/.prisma/client/`. The file that records the installed
-packages does not change, so no build dependency changes. The generated files
-match `**/node_modules/**`, so Rolldown does not hash them. When a build
-bundles them, for example an SSR build with `ssr.noExternal: true`, the next
-build reuses the saved results of the old files. The output then has the old
-client. This does not meet guarantee 2 in
+A tool can write files into `node_modules` without installing a package.
+For example, `prisma generate` writes the Prisma client to
+`node_modules/.prisma/client/`. The file that records the installed packages
+does not change, so no build dependency changes. Vite's `assumeUnchanged`
+pattern does not match a directory under `node_modules` whose name starts
+with a dot, so Rolldown hashes these files, and a build that bundles them,
+for example an SSR build with `ssr.noExternal: true`, sees the new client.
+
+Vite still does not cover a tool that writes into the directory of an
+installed package without an install. Examples are a postinstall script that
+`pnpm approve-builds` runs later, and a pnpm `file:` dependency whose files
+are hard links to its source directory. Rolldown does not hash these files,
+so the next build reuses the saved results of the old files. This does not
+meet guarantee 2 in
 [What the host must guarantee](../design-docs/0002-persistent-scan-cache.md#what-the-host-must-guarantee).
 
 With `configLoader: 'native'` on a runtime that cannot track the imports of
@@ -388,12 +418,14 @@ module still reuses its saved result. There are two kinds of such files:
     `image-width()`, `image-height()` and `@import (inline)`;
   - the files that Stylus finds and reads by itself, such as a new file that
     matches a glob `@import` or a file that `json()` reads.
-- **Files that do not exist yet.** Vite knows the directory or the path, but
-  the cache does not check which files exist. This is part of
+- **Files that do not exist yet.** Vite knows the path, but the cache does
+  not check whether a file exists there. This is part of
   [M2](../milestones.md#m2-plugin-state-and-untracked-inputs).
-  - a new file in a directory that a PostCSS plugin reports, or a new file
-    that matches a glob that lightningcss reports;
   - a file that a `url()` points to and that is created later.
+
+  A directory that a PostCSS plugin reports, and a glob that lightningcss
+  reports, are not in this list: they make the module not cacheable. See
+  [CSS](#css).
 
 For example, `style.less` has `width: image-width('./logo.png')`, and the
 build gives `10px`. A user replaces `logo.png` with an image that is 20px

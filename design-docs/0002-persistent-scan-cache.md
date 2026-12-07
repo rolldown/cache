@@ -1101,11 +1101,11 @@ Other hosts may do it in another way.
 | Vite passes | What it covers |
 | --- | --- |
 | `dir`: a directory under Vite's `cacheDir` | Nothing. It tells Rolldown where to keep the cache data. |
-| `buildDependencies`: the config file, the files it imports, and the files in the user's `experimental.cache.buildDependencies` | A change to the content of these files, including the source of functions in the config |
-| `buildDependencies`: the file that records the state of the installed packages, such as their versions, for example pnpm's `node_modules/.pnpm/lock.yaml` | A change to a package that the config file imports.<br>A change to a package that the user's code imports. |
+| `buildDependencies`: the config file, the files it imports, every file of a workspace package that it imports by name, and the files in the user's `experimental.cache.buildDependencies` | A change to the content of these files, including the source of functions in the config. See [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages) for workspace packages. |
+| `buildDependencies`: the file that records the state of the installed packages, such as their versions, for example pnpm's `node_modules/.pnpm/lock.yaml` | A change to a package in `node_modules` that the config file imports.<br>A change to a package that the user's code imports. |
 | `buildDependencies`: the PostCSS config file that Vite finds | A change to the PostCSS config. See [Vite](../meta-frameworks/vite.md#css). |
 | `cacheKey`: a hash of the normalized config, the environment name, `process.env.NODE_ENV`, the Vite version, the path of the PostCSS config file, and the user's `experimental.cache.cacheKey` | A change to a normalized config value while the config file and the files it imports stay the same. CLI flags, inline config, mode, and environment variables that the config reads can cause such a change.<br>A PostCSS config file that is created, removed, or found in another directory. |
-| `assumeUnchanged`: `**/node_modules/**` | Nothing. It is an optimization: Rolldown does not hash the files under `node_modules` one by one. It is safe when a package is installed, updated, or removed: the file that records the state of the installed packages is a build dependency, and it changes, so every module is a miss. It is not safe when a tool writes files into `node_modules` without installing a package. See below. |
+| `assumeUnchanged`: `**/node_modules/{@*/*,[!.]*}/**` | Nothing. It is an optimization: Rolldown does not hash the files of installed packages one by one. The pattern matches `node_modules/<package>/` and `node_modules/@<scope>/<package>/`, also inside pnpm's `node_modules/.pnpm/`. It does not match a directory whose name starts with a dot, such as `node_modules/.prisma`, which a tool writes without an install. It is safe when a package is installed, updated, or removed: the file that records the state of the installed packages is a build dependency, and it changes, so every module is a miss. It is not safe when a tool writes into the directory of an installed package without an install. See below. |
 
 In Vite's own config, a user can set `experimental.cache` to `true`. Vite
 then builds the complete object that it passes to Rolldown.
@@ -1122,8 +1122,8 @@ Vite turns the cache on only when it finds a file that records the state of
 the installed packages. See [Vite](../meta-frameworks/vite.md#caveats). Vite
 sets `assumeUnchanged` unless `resolve.preserveSymlinks` is `true`.
 
-When a tool writes files into `node_modules` without installing a package,
-Vite does not meet guarantee 2. See
+When a tool writes into the directory of an installed package without an
+install, Vite does not meet guarantee 2. See
 [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages).
 
 Vite cannot see every input in guarantee 1. The user covers the rest:
