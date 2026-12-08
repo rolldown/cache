@@ -144,11 +144,6 @@ pkg.pr.new, keeps the crate version of the last release, but its package
 version has the commit in it. So each preview build also gets its own module
 key.
 
-Later, Rolldown is expected to have a cache version: a number that changes
-with every change to Rolldown that affects saved results. The cache version
-then takes the place of the Rolldown version in the module key, and one cache
-version can serve several Rolldown versions.
-
 **Dependency lists.** Under the module key, Rolldown saves the paths of the
 [transform dependencies](../glossary.md) of the module as one list. It saves
 paths only. The state of each file is not saved in the list. It is part of the
