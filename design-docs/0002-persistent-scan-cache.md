@@ -434,11 +434,9 @@ the Rolldown version is part of the module key. See [Keys](#keys).
 
 Local builds of Rolldown from different branches share one Rolldown version,
 so they can find each other's saved results. A preview build does not,
-because its package version has the commit in it. A saved result that a
-local build of another branch wrote usually does not decode, so it is not
-found. But it can decode into wrong data when that branch changed the meaning
-of a value and kept the layout of the bytes. Someone who switches between
-such builds clears the cache directory.
+because its package version has the commit in it. How Rolldown keeps the
+results of local builds correct is an open question. See
+[Open questions](#open-questions).
 
 ### Removing saved results
 
@@ -884,6 +882,23 @@ Two things are not settled for these modules:
    choice of saved data rests on measurements. The decision in
    [What a restart skips](#what-a-restart-skips) needs a measurement of the
    steps that run again.
+2. **How does Rolldown keep the results of local builds correct?** Local
+   builds of Rolldown from different branches share one Rolldown version, so
+   they can find each other's saved results. Most such results do not decode,
+   so they are not found. But a result can decode into wrong data when the
+   other branch changed the meaning of a value and kept the layout of the
+   bytes. Then a cached build and a clean build differ, which
+   [principle 1](../principles.md#1-caching-must-preserve-correctness),
+   goal 3 in [goals.md](../goals.md), and the M1 criterion for incompatible
+   caches in [milestones.md](../milestones.md#m1-persistent-scan-cache) do not
+   allow. Two ways are open:
+   - Put an identity of the build into the module key, such as the size and
+     the modification time of the native binding file, or an id that each
+     build writes. Each local build then gets its own module keys, and nobody
+     clears the cache by hand.
+   - Narrow principle 1, goal 3 and the M1 criterion so that they do not
+     cover local development builds, and tell people who switch between such
+     builds to clear the cache directory.
 
 ### Future work
 
