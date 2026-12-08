@@ -423,11 +423,11 @@ data is not complete, so the bundler treats it as not found. See
 
 Status: `decided`.
 
-Rolldown uses a saved result only when its data is complete and in a format
-that this version of Rolldown reads. In every other case Rolldown treats the
-saved result as not found: it runs the hooks, and the build continues. The
-cause does not matter: a write that was interrupted, a damaged file, or data
-in another format.
+Rolldown uses a saved result only when its data is complete and decodes
+with this version of Rolldown. In every other case Rolldown treats the saved
+result as not found: it runs the hooks, and the build continues. The cause
+does not matter: a write that was interrupted, a damaged file, or data in
+another encoding.
 
 A write that fails does not fail the build either. For example, the disk is
 full, or the cache directory is read-only. The build continues, and the
@@ -436,6 +436,23 @@ left to the implementation.
 
 A saved result from another version of Rolldown is not found at all, because
 the Rolldown version is part of the module key. See [Keys](#keys).
+
+A saved result holds no format number of its own. The Rolldown version is the
+only version of the saved data. A format number would have to grow with every
+change to the encoding, and changes that land in parallel would conflict on
+it.
+
+The cost is in builds that share one Rolldown version but encode saved
+results in different ways, such as local builds of Rolldown from different
+branches. A preview build is not affected, because its package version has
+the commit in it. Most saved results in another encoding do not decode, so
+they are not found. A change that keeps the layout of the bytes but changes
+the meaning of a value can decode into wrong data. Someone who switches
+between such builds clears the cache directory.
+
+The current code still writes and checks a format number
+(`SAVED_RESULT_FORMAT` in `crates/rolldown/src/persistent_cache/saved_result.rs`).
+Its removal is planned.
 
 ### Removing saved results
 
@@ -1101,7 +1118,7 @@ Other hosts may do it in another way.
 | Vite passes | What it covers |
 | --- | --- |
 | `dir`: a directory under Vite's `cacheDir` | Nothing. It tells Rolldown where to keep the cache data. |
-| `buildDependencies`: the config file, the files it imports, every file of a workspace package that it imports by name, and the files in the user's `experimental.cache.buildDependencies` | A change to the content of these files, including the source of functions in the config. See [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages) for workspace packages. |
+| `buildDependencies`: the config file, the files it imports, every file of a workspace package that it imports by name, and the files in the user's `experimental.cache.buildDependencies` | A change to the content of these files, including the source of functions in the config. See [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages) for workspace packages. With `configLoader: 'native'`, the files of a workspace package are not covered yet; see [Open questions](#open-questions-1). |
 | `buildDependencies`: the file that records the state of the installed packages, such as their versions, for example pnpm's `node_modules/.pnpm/lock.yaml` | A change to a package in `node_modules` that the config file imports.<br>A change to a package that the user's code imports. |
 | `buildDependencies`: the PostCSS config file that Vite finds | A change to the PostCSS config. See [Vite](../meta-frameworks/vite.md#css). |
 | `cacheKey`: a hash of the normalized config, the environment name, `process.env.NODE_ENV`, the Vite version, the path of the PostCSS config file, and the user's `experimental.cache.cacheKey` | A change to a normalized config value while the config file and the files it imports stay the same. CLI flags, inline config, mode, and environment variables that the config reads can cause such a change.<br>A PostCSS config file that is created, removed, or found in another directory. |
@@ -1156,12 +1173,16 @@ The Rolldown CLI is a host too. It needs no rule of its own:
 ### Open questions
 
 1. **How does Vite cover a workspace package that the config file imports by
-   its package name?** The way that Vite tracks the dependencies of the config
-   file today does not track this case. So the build dependencies that Vite
-   passes are not complete: a change to a plugin in the same monorepo that is
-   imported by its package name is not detected. This needs support in
-   `fresh-import`, or another way to find these files. Until then, the user
-   must add the files to `experimental.cache.buildDependencies`.
+   its package name, with `configLoader: 'native'`?** The `bundle` and
+   `runner` config loaders report such imports, and Vite passes every file of
+   the package as a build dependency. See
+   [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages).
+   The `native` loader uses `fresh-import`, which reports only relative
+   imports. So with it, the build dependencies that Vite passes are not
+   complete: a change to a plugin in the same monorepo that is imported by its
+   package name is not detected. This needs support in `fresh-import`, or
+   another way to find these files. Until then, the user must add the files to
+   `experimental.cache.buildDependencies`.
 
 ### Future work
 
