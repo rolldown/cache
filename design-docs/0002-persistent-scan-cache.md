@@ -452,7 +452,7 @@ between such builds clears the cache directory.
 
 The current code still writes and checks a format number
 (`SAVED_RESULT_FORMAT` in `crates/rolldown/src/persistent_cache/saved_result.rs`).
-Its removal is planned.
+[rolldown#12194](https://github.com/rolldown/rolldown/pull/12194) removes it.
 
 ### Removing saved results
 
