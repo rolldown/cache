@@ -163,7 +163,9 @@ external, so it is not in `configFileDependencies` either. Vite passes every
 file of such a package as a build dependency, without its `node_modules` and
 the directories whose name starts with a dot. When the import resolves to a
 file of the project's own package, Vite passes only that file, not the whole
-project.
+project. With `configLoader: 'native'`, Vite does not cover such a package
+yet: `fresh-import` reports only relative imports. See
+[0002 Open questions](../design-docs/0002-persistent-scan-cache.md#open-questions-1).
 
 When the package manager uses a patches directory, as with patch-package, every
 file in it is a build dependency. A patch changes files under `node_modules`
