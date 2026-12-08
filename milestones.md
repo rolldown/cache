@@ -77,7 +77,8 @@ that Rolldown does not track.
   module's result depends on and that Rolldown can observe by itself, other
   than file contents, such as which files exist. Not designed yet. Known
   cases: the files that the resolver reads, and the files in a directory
-  that a hook reads, such as for `import.meta.glob`. See "Inputs that M1
+  that a hook reads, such as for `import.meta.glob`, or for a directory that
+  a PostCSS plugin or lightningcss reports to Vite. See "Inputs that M1
   does not track" in [0002 Caveats](design-docs/0002-persistent-scan-cache.md#caveats).
 
 ## M3: Shared scan cache
