@@ -437,22 +437,13 @@ left to the implementation.
 A saved result from another version of Rolldown is not found at all, because
 the Rolldown version is part of the module key. See [Keys](#keys).
 
-A saved result holds no format number of its own. The Rolldown version is the
-only version of the saved data. A format number would have to grow with every
-change to the encoding, and changes that land in parallel would conflict on
-it.
-
-The cost is in builds that share one Rolldown version but encode saved
-results in different ways, such as local builds of Rolldown from different
-branches. A preview build is not affected, because its package version has
-the commit in it. Most saved results in another encoding do not decode, so
-they are not found. A change that keeps the layout of the bytes but changes
-the meaning of a value can decode into wrong data. Someone who switches
-between such builds clears the cache directory.
-
-The current code still writes and checks a format number
-(`SAVED_RESULT_FORMAT` in `crates/rolldown/src/persistent_cache/saved_result.rs`).
-[rolldown#12194](https://github.com/rolldown/rolldown/pull/12194) removes it.
+Local builds of Rolldown from different branches share one Rolldown version,
+so they can find each other's saved results. A preview build does not,
+because its package version has the commit in it. A saved result that a
+local build of another branch wrote usually does not decode, so it is not
+found. But it can decode into wrong data when that branch changed the meaning
+of a value and kept the layout of the bytes. Someone who switches between
+such builds clears the cache directory.
 
 ### Removing saved results
 
