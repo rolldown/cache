@@ -123,6 +123,7 @@ before it runs a hook of the module.
 | Input | Notes |
 | --- | --- |
 | The Rolldown version | See the note below. |
+| The content hash of the native binary | See the note below. |
 | `cacheKey` | A string that the host passes for inputs that Rolldown cannot see. See [Host inputs](#host-inputs). |
 | The options hash | See [Options hash](#options-hash). |
 | The content hash of each build dependency | See [Host inputs](#host-inputs). |
@@ -144,10 +145,19 @@ pkg.pr.new, keeps the crate version of the last release, but its package
 version has the commit in it. So each preview build also gets its own module
 key.
 
-Later, Rolldown is expected to have a cache version: a number that changes
-with every change to Rolldown that affects saved results. The cache version
-then takes the place of the Rolldown version in the module key, and one cache
-version can serve several Rolldown versions.
+**Why the content hash of the native binary is in the module key.** A local
+build of Rolldown keeps the version of the last release, so two local builds
+of different branches have the same Rolldown version. A saved result of one
+can then decode with the other and mean something else. So the module key
+also holds the content hash of the native binary that runs Rolldown: the
+`.node` file of the binding, or the executable when Rolldown is linked into
+it. Each local build then gets its own module keys. A release or preview
+binary has the same bytes after every install, so its module keys stay across
+reinstalls. The file time is not used, because a package manager writes
+installed files with the install time. On wasm the code has no file, and only
+the Rolldown version is used.
+[rolldown#12195](https://github.com/rolldown/rolldown/pull/12195) implements
+this.
 
 **Dependency lists.** Under the module key, Rolldown saves the paths of the
 [transform dependencies](../glossary.md) of the module as one list. It saves
@@ -423,11 +433,11 @@ data is not complete, so the bundler treats it as not found. See
 
 Status: `decided`.
 
-Rolldown uses a saved result only when its data is complete and in a format
-that this version of Rolldown reads. In every other case Rolldown treats the
-saved result as not found: it runs the hooks, and the build continues. The
-cause does not matter: a write that was interrupted, a damaged file, or data
-in another format.
+Rolldown uses a saved result only when its data is complete and decodes
+with this version of Rolldown. In every other case Rolldown treats the saved
+result as not found: it runs the hooks, and the build continues. The cause
+does not matter: a write that was interrupted, a damaged file, or data in
+another encoding.
 
 A write that fails does not fail the build either. For example, the disk is
 full, or the cache directory is read-only. The build continues, and the
@@ -436,6 +446,10 @@ left to the implementation.
 
 A saved result from another version of Rolldown is not found at all, because
 the Rolldown version is part of the module key. See [Keys](#keys).
+
+Local builds of Rolldown keep the version of the last release, but each one
+has its own native binary, so it has its own module keys too. See
+[Keys](#keys).
 
 ### Removing saved results
 
@@ -932,6 +946,7 @@ uses Vite as the example host. The same rules apply to any other host.
 | A [transform dependency](../glossary.md) of a module ([`transform_dependencies`][td]) | Rolldown | Dependency key | The modules that depend on it | `decided` |
 | Normalized options ([`NormalizedBundlerOptions`][nbo]) | Rolldown | Module key, as the [options hash](#options-hash) | Every module | `proposed` |
 | The Rolldown version | Rolldown | Module key | Every module | `proposed` |
+| The content hash of the native binary | Rolldown | Module key | Every module | `proposed` |
 | `cacheKey` | Host | Module key | Every module | `proposed` |
 | A [build dependency](../glossary.md) | Host | Module key | Every module | `proposed` |
 | The watch mode (`this.meta.watchMode`) | Rolldown | Module key | Every module | `decided` |
@@ -942,7 +957,8 @@ removes cache data only by `maxAge`. See
 
 Seen from one module, its saved result is reused only when all of these hold:
 
-1. The Rolldown version and `cacheKey` are the same.
+1. The Rolldown version, the content hash of the native binary, and
+   `cacheKey` are the same.
 2. The options hash is the same.
 3. The watch mode is the same.
 4. No build dependency changed.
@@ -1101,7 +1117,7 @@ Other hosts may do it in another way.
 | Vite passes | What it covers |
 | --- | --- |
 | `dir`: a directory under Vite's `cacheDir` | Nothing. It tells Rolldown where to keep the cache data. |
-| `buildDependencies`: the config file, the files it imports, every file of a workspace package that it imports by name, and the files in the user's `experimental.cache.buildDependencies` | A change to the content of these files, including the source of functions in the config. See [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages) for workspace packages. |
+| `buildDependencies`: the config file, the files it imports, every file of a workspace package that it imports by name, and the files in the user's `experimental.cache.buildDependencies` | A change to the content of these files, including the source of functions in the config. See [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages) for workspace packages. With `configLoader: 'native'`, the files of a workspace package are not covered yet; see [Open questions](#open-questions-1). |
 | `buildDependencies`: the file that records the state of the installed packages, such as their versions, for example pnpm's `node_modules/.pnpm/lock.yaml` | A change to a package in `node_modules` that the config file imports.<br>A change to a package that the user's code imports. |
 | `buildDependencies`: the PostCSS config file that Vite finds | A change to the PostCSS config. See [Vite](../meta-frameworks/vite.md#css). |
 | `cacheKey`: a hash of the normalized config, the environment name, `process.env.NODE_ENV`, the Vite version, the path of the PostCSS config file, and the user's `experimental.cache.cacheKey` | A change to a normalized config value while the config file and the files it imports stay the same. CLI flags, inline config, mode, and environment variables that the config reads can cause such a change.<br>A PostCSS config file that is created, removed, or found in another directory. |
@@ -1156,12 +1172,16 @@ The Rolldown CLI is a host too. It needs no rule of its own:
 ### Open questions
 
 1. **How does Vite cover a workspace package that the config file imports by
-   its package name?** The way that Vite tracks the dependencies of the config
-   file today does not track this case. So the build dependencies that Vite
-   passes are not complete: a change to a plugin in the same monorepo that is
-   imported by its package name is not detected. This needs support in
-   `fresh-import`, or another way to find these files. Until then, the user
-   must add the files to `experimental.cache.buildDependencies`.
+   its package name, with `configLoader: 'native'`?** The `bundle` and
+   `runner` config loaders report such imports, and Vite passes every file of
+   the package as a build dependency. See
+   [Vite](../meta-frameworks/vite.md#files-that-cover-the-installed-packages).
+   The `native` loader uses `fresh-import`, which reports only relative
+   imports. So with it, the build dependencies that Vite passes are not
+   complete: a change to a plugin in the same monorepo that is imported by its
+   package name is not detected. This needs support in `fresh-import`, or
+   another way to find these files. Until then, the user must add the files to
+   `experimental.cache.buildDependencies`.
 
 ### Future work
 
