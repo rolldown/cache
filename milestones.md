@@ -102,12 +102,15 @@ cache.
 
 **Deliverables:**
 
-- [ ] **Project-local and project-global storage.** Define and implement what is
-  stored in each directory and how concurrent worktree builds safely share and
-  update cache data.
-- [ ] **Cache reuse across working directories.** Handle
+- [ ] **Project-local and project-global storage.** (in progress) Define and
+  implement what is stored in each directory and how concurrent worktree builds
+  safely share and update cache data. Design:
+  [Where results are saved](design-docs/0004-reuse-across-directories.md#where-results-are-saved).
+- [ ] **Cache reuse across working directories.** (in progress) Handle
   path-dependent data and input differences across worktrees and project moves,
-  preserving reuse where results remain valid.
+  preserving reuse where results remain valid. Design:
+  [Which results can move](design-docs/0004-reuse-across-directories.md#which-results-can-move),
+  [Paths](design-docs/0004-reuse-across-directories.md#paths).
 - [ ] **Same-platform cache transfer.** Support saving and restoring the project's
   cache across compatible machines, including through external CI cache tools.
 

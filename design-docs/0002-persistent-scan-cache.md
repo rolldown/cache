@@ -62,7 +62,7 @@ Out of scope:
 - Incremental work in the link and generate stages. See
   [M5](../milestones.md#m5-incremental-reuse-in-link-and-generate).
 - Reuse across worktrees, project moves, or machines. See
-  [M3](../milestones.md#m3-shared-scan-cache).
+  [0004 Reuse across directories](0004-reuse-across-directories.md).
 - Cross-platform and cross-project reuse. See [goals.md](../goals.md#non-goals).
 
 This scope is M1's. Later milestones change this document in place where they
@@ -181,9 +181,10 @@ finds no saved result that it can use, it is a cache miss: Rolldown runs the
 hooks. [Writing](#when-the-cache-is-used) says when Rolldown saves a new
 result.
 
-The module key and the dependency key hold absolute paths, for example the
-module id and the paths in a dependency list. M3 is expected to change this,
-because absolute paths differ between worktrees.
+The paths in the module key and the dependency key, for example the module id
+and the paths in a dependency list, are relative to the
+[workspace root](../glossary.md). See
+[0004 Paths](0004-reuse-across-directories.md#paths).
 
 For example, `a.ts` does not change, so the module key stays the same. Its
 `transform` hook reads `theme.json`.
@@ -291,7 +292,9 @@ transform dependency.
 An example. `a.ts` imports `./b`. A plugin named `theme` transforms `a.ts`,
 registers `/proj/theme.json`, emits `theme.css`, and prints a warning. The
 field names and the JSON form are for reading only. They are not the format
-on disk. The saved `meta` and `moduleSideEffects` values are left out. See
+on disk. The paths are shown complete here. On disk, they are relative to the
+workspace root. See [0004 Paths](0004-reuse-across-directories.md#paths). The
+saved `meta` and `moduleSideEffects` values are left out. See
 [0003 Saving and reuse](0003-module-meta-and-module-side-effects.md#saving-and-reuse).
 
 ```json
@@ -350,8 +353,10 @@ experimental: {
 }
 ```
 
-Rolldown keeps all cache data in this directory. A relative path is resolved
-against `cwd`. Rolldown has no default directory.
+A relative path is resolved against `cwd`. Rolldown has no default directory.
+In a linked worktree, a relative `dir` also names a directory in the main
+worktree. See
+[0004 Where results are saved](0004-reuse-across-directories.md#where-results-are-saved).
 
 `experimental.cache` also turns the cache on and off:
 
@@ -363,10 +368,6 @@ against `cwd`. Rolldown has no default directory.
 Rolldown does not accept `true` for now. It has no default directory, so the
 caller must write the complete object. A host can accept `true` in its own
 config and build the object for Rolldown.
-
-This directory is the [local cache](../glossary.md) of one worktree. M3 is
-expected to add a second directory option for the global cache, because the
-worktrees of a project need one directory that all of them can use.
 
 #### Files in the cache directory
 
@@ -546,10 +547,10 @@ for Rust plugins and JavaScript plugins alike.
 | --- | --- |
 | not set | The hook runs on every restart. This is the default. |
 | `false` | The hook runs on every restart. The host cannot change this. |
-| `true` | Rolldown may skip the hook and reuse its saved result. |
+| `true` | Rolldown may skip the hook and reuse its saved result, in the directory that saved it. |
+| `'relocatable'` | Like `true`, and also in another directory. See [0004](0004-reuse-across-directories.md#which-results-can-move). |
 
-`cache` is a boolean. A plugin cannot add its own inputs to a saved result in
-M1. The host covers the options and the code of a plugin, as
+A plugin cannot add its own inputs to a saved result in M1. The host covers the options and the code of a plugin, as
 [What the host must guarantee](#what-the-host-must-guarantee) says. A cache
 key for plugins is an open decision of
 [M4](../milestones.md#m4-incremental-computation-granularity-and-correctness).
@@ -575,13 +576,11 @@ result for `app.tsx`. After a restart, both A and B run. Caching each hook on
 its own, so that only B runs, is not part of M1. See
 [M4](../milestones.md#m4-incremental-computation-granularity-and-correctness).
 
-**Marking one call.** A plugin that has the cache on can mark one hook call.
-Rolldown then saves no result for the module of that call. The other modules
-still get saved results. A Rust plugin calls `ctx.mark_not_cacheable()`. A
-JavaScript plugin calls `this.markNotCacheable()`. The JavaScript call is an
-internal and experimental API for the cache. The hook keeps the cache on,
-and the call tells Rolldown not to save a result for the module of this
-call. The API can change or be removed when the design of the cache changes.
+**Turning the cache off for one call.** A plugin that has the cache on can turn
+it off for the module of one hook call. Rolldown then saves no result for that
+module. The other modules still get saved results. A JavaScript plugin calls
+`this.cacheable(false, reason)`, and a Rust plugin calls `ctx.cacheable`. See
+[0004 Lowering the value for one call](0004-reuse-across-directories.md#lowering-the-value-for-one-call).
 
 For example, the resolve plugin of Vite (`viteResolvePlugin`) has the cache on
 for `resolveId`. In dev, it can send a warning to a JavaScript callback of Vite
@@ -590,7 +589,7 @@ instead of `ctx.warn`:
 ```rust
 if let Some(on_warn) = &self.on_warn {
   // Rolldown cannot send this warning again when it reuses a saved result.
-  ctx.mark_not_cacheable(|| "sent a warning to `onWarn`".into());
+  ctx.cacheable(HookCache::Never, || "sent a warning to `onWarn`".into());
   on_warn(message);
 }
 ```
@@ -730,8 +729,8 @@ Notes:
   This check sees only a file that is gone. A new file that takes over the
   import while the old file stays is not seen. See
   [Inputs that M1 does not track](#caveats).
-- **Paths** are saved as absolute paths. M3 is expected to change this,
-  because absolute paths differ between worktrees.
+- **Paths** are saved relative to the workspace root when they are inside it.
+  See [0004 How paths are saved](0004-reuse-across-directories.md#how-paths-are-saved).
 
 ### Side effects
 
@@ -971,7 +970,10 @@ Seen from one module, its saved result is reused only when all of these hold:
 8. Rolldown can still read and parse the `package.json` of each resolve
    result. See the note on [`package.json`](#what-a-saved-result-holds).
 
-If 1, 2, 3, or 4 fails, every module is a miss. If 5, 6, 7, or 8 fails, that
+9. The result was saved in the same directory, or it is a
+   [relocatable result](../glossary.md).
+
+If 1, 2, 3, or 4 fails, every module is a miss. If 5, 6, 7, 8, or 9 fails, that
 module is a miss, and the other modules are not affected.
 In 5 and 6, Rolldown treats a file whose path matches
 [`assumeUnchanged`](#host-inputs) as unchanged.
@@ -1012,7 +1014,8 @@ Rules:
   different ones.
 - **`experimental.cache`:** only `assumeCacheableHooks` is hashed. `cacheKey`
   and `buildDependencies` are inputs of the module key by themselves. `dir`
-  and `maxAge` do not change scan results. `assumeUnchanged` changes the form
+  and `maxAge` do not change scan results. Of `workspaceRoot`, only the position
+  of `cwd` in it is hashed. `assumeUnchanged` changes the form
   of the module key and the dependency key by itself. See [Files under
   `assumeUnchanged` paths](#files-under-assumeunchanged-paths).
 - **Plugins** contribute only their names, in order. Plugin options and plugin
@@ -1023,9 +1026,8 @@ stages, such as output file names. Changing one of those causes a miss for
 every module without need. This is safe but wasteful. See
 [Future work](#future-work-1).
 
-M3 is expected to change this rule. Options such as `cwd` hold absolute paths,
-which differ between worktrees, so hashing them as they are would prevent
-sharing.
+Absolute paths in options are hashed relative to the workspace root where that
+is possible. See [0004 Options](0004-reuse-across-directories.md#options).
 
 ### Host inputs
 
@@ -1037,6 +1039,7 @@ The host passes these values under `experimental.cache`:
 experimental: {
   cache?: false | {
     dir: string,
+    workspaceRoot?: string,
     maxAge?: number,
     cacheKey?: string,
     buildDependencies?: string[],
@@ -1048,6 +1051,9 @@ experimental: {
 
 **`dir`** is the directory of the cache. It is required. It is defined in
 [The cache directory](#the-cache-directory).
+
+**`workspaceRoot`** is the directory that moves as a whole. It is defined in
+[0004 The workspace root](0004-reuse-across-directories.md#the-workspace-root).
 
 **`maxAge`** is the time after which Rolldown removes cache data that was not
 used. It is defined in [Removing saved results](#removing-saved-results).
@@ -1291,5 +1297,5 @@ and give the same output and required behavior as a build without the cache
 **Hooks that are not cached.**
 
 1. Marked call: A JavaScript hook with the cache on calls
-   `this.markNotCacheable()` for `a.ts`. Restart. Expect that the hooks of
+   `this.cacheable(false)` for `a.ts`. Restart. Expect that the hooks of
    `a.ts` run again, and that the hooks of the other modules do not.

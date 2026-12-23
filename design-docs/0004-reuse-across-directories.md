@@ -1,0 +1,369 @@
+---
+title: Reuse Across Directories
+status: proposal
+created: 2026-12-24
+implementation: []
+---
+
+# Reuse across directories
+
+The [persistent scan cache](0002-persistent-scan-cache.md) of M1 works in one
+directory. A new git worktree, a moved project, or a CI checkout at another
+path starts with an empty cache, because the keys and the saved results hold
+absolute paths.
+
+This design lets another directory reuse the saved results, and makes git
+worktrees share them without any configuration. It covers the first two
+deliverables of [M3](../milestones.md#m3-shared-scan-cache). It also lets a
+cache that was copied to another path be reused, but how CI saves and restores
+a cache is not part of it.
+
+Main decisions (`decided`):
+
+1. **A plugin declares** that the result of a hook is still correct in another
+   directory: `cache: 'relocatable'`. Rolldown does not guess.
+2. **Paths are saved relative to the [workspace root](../glossary.md)**, and
+   Rolldown adds the current root when it reads them.
+3. **A linked worktree uses the cache of the main worktree** for relocatable
+   results. All other results stay in its own cache directory.
+
+```mermaid
+flowchart LR
+    A["Main worktree /repo"] -- "all its results" --> G[("Global cache<br/>/repo/app/node_modules/.cache")]
+    B["Linked worktree /wt"] -- "relocatable results" --> G
+    B -- "other results" --> L[("Local cache of /wt<br/>/wt/app/node_modules/.cache")]
+```
+
+For example, `/wt` is a new worktree on a branch that changes `a.ts`. All hooks
+of the project are relocatable. The first build in `/wt` runs the hooks for
+`a.ts` only. It takes every other module from the cache of `/repo`.
+
+## Which results can move
+
+Status: `decided`.
+
+### The `cache` value of a hook
+
+The values are ordered from low to high:
+
+| `cache` | The saved result is reused |
+| --- | --- |
+| `false`, or not set | never |
+| `true` | in the directory that saved it |
+| `'relocatable'` | also when the workspace root is in another directory |
+
+```js
+transform: {
+  cache: 'relocatable',
+  handler(code, id) {},
+}
+```
+
+A Rust plugin uses `HookCache::Never`, `HookCache::SameDirectory` and
+`HookCache::Relocatable`.
+
+It is one value and not a second flag next to `cache`, because the three cases
+are steps on one scale. A second flag would allow a combination that means
+nothing. A value that Rolldown does not know acts like `false` and does not
+fail the build.
+
+**The promise.** With `'relocatable'`, the plugin promises that the code, the
+sourcemap, the `meta`, the logs and the emitted files are still correct when
+the workspace root is in another directory.
+
+- Paths that Rolldown handles itself may be absolute, because Rolldown moves
+  them: resolved ids, files given to `this.addWatchFile`, module paths in logs,
+  and the sources of a sourcemap.
+- Text that the plugin writes must not depend on the directory. It holds no
+  absolute path and no value made from one, such as a hash of the module id.
+- The promise says nothing about other platforms. See [Limits](#limits).
+
+**Why a declaration.** Rolldown could search the saved bytes for the path of
+the project. That misses output that depends on the path without holding it.
+For example, a plugin adds `hash(id)` to the code. The bytes hold no path, but
+the hash is different in each directory, so the second directory would get wrong
+output. Only the plugin knows. A wrong declaration also gives wrong output, as
+a wrong `cache: true` does.
+
+### Lowering the value for one call
+
+`this.cacheable(value, reason)` lowers the value for the module of the current
+hook call. It takes the same values as `cache`:
+
+```js
+transform: {
+  cache: 'relocatable',
+  handler(code, id) {
+    if (code.includes('__BUILD_TIME__')) this.cacheable(false, 'uses the build time');
+    if (code.includes('__FILE_HASH__')) this.cacheable(true, 'hashes the module id');
+  },
+}
+```
+
+- It only lowers. In a hook with `cache: true`,
+  `this.cacheable('relocatable')` does nothing.
+- It acts on the whole module, not only on this hook.
+- A Rust plugin calls `ctx.cacheable(HookCache::SameDirectory, || reason)`.
+
+It is an internal and experimental API. It replaces `this.markNotCacheable()`.
+Loaders in webpack and Rspack have the same method, and there it can also only
+turn the cache off.
+
+### The rule
+
+A module gets the lowest value of:
+
+1. every hook that ran for it, as in
+   [0002](0002-persistent-scan-cache.md#which-modules-get-a-saved-result);
+2. every `this.cacheable` call in these hooks;
+3. `true`, when Rolldown cannot move a path of the module:
+   - a resolved id, its `package.json`, a watched file or an emitted chunk is
+     outside the [workspace root](#the-workspace-root), for example a dependency
+     in a global package store;
+   - a path holds the workspace root after its start, as in
+     `/repo/a.js?from=/repo/b.js`;
+   - an import names a file in the workspace root by its absolute path, as in
+     `import '/repo/src/x.js'`. In another worktree, this import still means the
+     file in `/repo`;
+4. `true`, when Rolldown cannot move a path in an option. See
+   [Options](#options).
+
+A module that no hook handled is relocatable, unless 3 or 4 applies.
+
+## Paths
+
+Status: `decided`.
+
+### The workspace root
+
+The workspace root is the directory that moves as a whole. Everything in it
+keeps its place relative to everything else in it.
+
+```ts
+experimental: {
+  cache: {
+    dir: 'node_modules/.cache/rolldown',
+    workspaceRoot: '/repo', // optional
+  },
+}
+```
+
+| Case | Workspace root |
+| --- | --- |
+| `workspaceRoot` is set | that directory. A relative path is resolved against `cwd`. |
+| `cwd` is in a git worktree | the top directory of that worktree |
+| otherwise | `cwd` |
+
+`cwd` is not enough. In a monorepo, `cwd` is `/repo/packages/app`, but its
+dependencies are often in `/repo/node_modules`. With `cwd` as the root, every
+module that imports such a dependency could be reused only in its own
+directory. A git worktree is copied as a whole, so its top directory is exactly
+what moves.
+
+If `cwd` is not inside the `workspaceRoot` that is set, Rolldown prints a
+warning and acts as if it was not set. The option is not called `root`, because
+Vite's `root` is the project directory. Vite uses the same word:
+`searchForWorkspaceRoot` often finds the same directory, from the workspace file
+of the package manager.
+
+### How paths are saved
+
+Rolldown removes the workspace root from a path when it saves it, and adds the
+current workspace root when it reads it. The rest of Rolldown and the plugins
+see only complete paths.
+
+| Path in `/repo` | Saved as | Read in `/wt` |
+| --- | --- | --- |
+| `/repo/packages/app/src/a.ts` | in the root, `/packages/app/src/a.ts` | `/wt/packages/app/src/a.ts` |
+| `/store/dep/index.js` | as it is, `/store/dep/index.js` | the module that imports it is not relocatable |
+
+This holds for the keys and for the saved results, in every worktree, also when
+a project has only one. When Rolldown saves a result, it cannot know whether
+another worktree will exist later.
+
+The module key of a result that is not relocatable also holds the absolute
+`cwd`. So no other directory finds it, also when two directories use one `dir`.
+
+The position of `cwd` in the workspace root is part of every module key. So a
+result is never read with a workspace root that does not fit. Two packages of
+one workspace also do not reuse each other's results.
+
+### Options
+
+The [options hash](0002-persistent-scan-cache.md#options-hash) treats a path in
+an option in one of two ways:
+
+- **It can be moved.** The option holds a path and nothing else, so the hash
+  uses the path relative to the workspace root. Examples: `input`, the target
+  of a `resolve.alias`, `tsconfig`, `resolve.modules`, `transform.inject`,
+  `output.dir`, a string in `external`.
+- **It cannot be moved.** The workspace root is part of other text: a regular expression,
+  a `define` value, `output.banner`, `cacheKey`, or the key of a
+  `resolve.alias`. The hash uses the text as it is, so the module key of every
+  module is different in each directory, and no other directory finds the
+  results.
+
+In the second case, all results of the build get the value `true`. The cache
+still works, but a linked worktree keeps these results in its local cache and
+adds nothing to the global cache.
+
+In a linked worktree, Rolldown also prints one warning
+(`PERSISTENT_CACHE_NOT_RELOCATABLE`), because the user cannot see otherwise why
+the cache is reused less. The warning is only about reuse. The output is correct
+and the cache still works:
+
+> The persistent cache is reused less in this worktree, because these options
+> contain an absolute path: `transform.define.__ROOT__`, `output.banner`.
+> Results of the main worktree cannot be reused here. New results are saved in
+> this worktree and are reused in its next build. To share the cache between
+> worktrees, use paths that are not absolute in these options.
+
+It prints no warning in the main worktree or outside git, where a user who has
+only one directory loses nothing.
+
+Rolldown cannot see a path in a `cacheKey` that is already a hash.
+
+## Where results are saved
+
+Status: `decided`.
+
+| `cwd` | `dir` | Relocatable results | Other results |
+| --- | --- | --- | --- |
+| in a linked worktree | relative | the main worktree | the linked worktree |
+| in the main worktree, or not in git | relative | `dir` in `cwd` | the same directory |
+| any | absolute | `dir` | the same directory |
+
+In a linked worktree, `dir` is resolved at the same place in the main worktree.
+With `cwd` = `/wt/packages/app` and `dir` = `node_modules/.cache/rolldown`, the
+global cache is `/repo/packages/app/node_modules/.cache/rolldown`, and the local
+cache is `/wt/packages/app/node_modules/.cache/rolldown`. Rolldown looks in the
+global cache first.
+
+The main worktree does not need a cache of its own first. When a linked worktree
+builds before the main worktree does, Rolldown creates the directory in the main
+worktree and saves the relocatable results there. The first build of the main
+worktree then reuses them.
+
+There is no second directory option. An absolute `dir` keeps everything in one
+place, for a user who wants to choose it.
+
+**Why two directories.** A result that only `/wt` can find is of no use to
+`/repo`. In the local cache, it goes away together with the worktree. Speed is
+not the reason: a warm build was not slower with one directory that also held
+the results of 7 other worktrees (see [Measurements](#measurements)).
+
+**Finding the main worktree.** Rolldown reads the `.git` file of the worktree
+and the `commondir` file that it leads to. It does not start a `git` process.
+
+**When there is no usable main worktree,** the linked worktree keeps everything
+in its local cache, and the build does not fail. This is so when:
+
+- the repository is bare, so it has no main worktree. Sharing between the
+  worktrees of a bare repository is out of scope for now;
+- `cwd` is in a submodule, which is a repository of its own;
+- the package does not exist in the main worktree, for example a new package on
+  a branch;
+- Rolldown cannot write to the main worktree, for example in a sandbox. It
+  checks this once, when it creates the cache. If a write fails later, the
+  results are not saved, as in
+  [0002](0002-persistent-scan-cache.md#damaged-data-and-versions).
+
+### When the main worktree goes away
+
+`git worktree remove` refuses the main worktree, so this happens only when a
+user deletes or moves the directory by hand.
+
+| What happened | Behavior of a linked worktree |
+| --- | --- |
+| It was deleted before the build | Everything goes to the local cache. The relocatable modules run their hooks once more. |
+| It was deleted during a build or in watch mode | The output is correct. Rolldown does not create the deleted directory again. |
+| It was moved | The local cache, until `git worktree repair`. Then the global cache at the new place. |
+| Only its cache or `node_modules` was deleted | The global cache is filled again. |
+| It was deleted and cloned again | The new clone does not know the linked worktree, so the local cache is used. |
+
+### Several builds at the same time
+
+Several processes can use one cache directory without a lock, as in M1. See
+[0002 Several bundlers on one cache directory](0002-persistent-scan-cache.md#several-bundlers-on-one-cache-directory).
+
+## Limits
+
+- **A file that takes over an import is not seen.** `main.js` imports `./b`. In
+  one worktree this is `b/index.js`. Another branch adds `b.js`, which takes
+  over the import. `main.js` is the same in both, so the second worktree reuses
+  the result that points at `b/index.js`, and the output is wrong. M1 has the
+  same limit when a file is added while Rolldown is stopped. It breaks
+  [principle 1](../principles.md#1-caching-must-preserve-correctness), and
+  worktrees make it more likely, because they are usually on different
+  branches. [M2](../milestones.md#m2-plugin-state-and-untracked-inputs) is
+  expected to fix it by tracking the paths that the resolver looked for. See
+  [Future work in 0002](0002-persistent-scan-cache.md#future-work-2).
+- **The other inputs that M1 does not track.** The whole list in
+  [0002 Caveats](0002-persistent-scan-cache.md#caveats) applies between
+  worktrees too, for example a nearer `tsconfig.json` on another branch.
+- **Different installed packages.** As in M1, the host must pass the file that
+  the package manager writes when it installs, such as
+  `node_modules/.pnpm/lock.yaml`, as a build dependency. Without it, two
+  worktrees with different versions of a package can give wrong output.
+- **The same Rolldown build.** The module key holds the hash of the native
+  binary, so worktrees share results only when they run the same build. This
+  also keeps platforms apart. The WASI build has no such hash. Whether its keys
+  can be the same on two platforms is not tested.
+- **The same file contents.** A checkout with other line endings has other
+  content hashes and shares nothing.
+
+## What Vite must change
+
+Out of scope here. Without these changes, a Vite project shares nothing:
+
+1. Its `cacheKey` is a hash of the resolved config, which holds the absolute
+   `root`.
+2. It passes an absolute `dir`, so the rule for linked worktrees does not
+   apply.
+3. Its own plugins must declare `'relocatable'` where it is true.
+
+## Measurements
+
+Measured with a prototype on macOS, with 10,051 modules. Each value is the
+median of at least 20 builds. Differences below about 2% are noise.
+
+| Build in one directory | Without this design | With path relocation |
+| --- | ---: | ---: |
+| Warm | 280.8 ms | 286.2 ms |
+| Cold | 727.0 ms | 738.4 ms |
+| Cache size | 14.5 MB | 9.9 MB |
+
+A warm build with a cache directory that holds the results of 8 worktrees
+(83 MB) took 301 ms, against 298 ms with its own directory.
+
+The linked worktree with two directories is not measured yet. It opens two
+indexes instead of one.
+
+## Verification
+
+Compare each output with a build without the cache.
+
+1. Four git worktrees, each with one changed file. Fill the cache in the main
+   worktree, then build all four at the same time. Only the changed files run
+   their hooks.
+2. The same with an empty cache, several times.
+3. A hook with `cache: true` that adds `hash(id)` to the code. The second
+   worktree runs it again, and its results are in its local cache.
+4. A monorepo with dependencies in the root `node_modules`, in
+   `node_modules/.pnpm`, in another workspace package, and in a store outside
+   the repository. Only the importers of the last one run again.
+5. A module with an absolute import specifier. The second worktree gets the same
+   output as without the cache.
+6. For each option in [Options](#options), a build with an absolute path. Check
+   the output, what is shared, and the warning.
+7. Each row of
+   [When the main worktree goes away](#when-the-main-worktree-goes-away), and
+   each case without a usable main worktree.
+8. Watch mode and dev mode: writes to the global cache do not start a rebuild.
+
+## Open questions
+
+- **Removing old results with several processes.** `maxAge` is not tested while
+  other worktrees read the same directory. Without `maxAge`, the global cache
+  only grows. Merging small files, which happens without `maxAge` too, is
+  tested: 4 processes with 14 changed builds each gave correct output.

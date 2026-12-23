@@ -5,7 +5,9 @@ storage layout, record placement, or user-facing options.
 
 | Term | Meaning |
 | --- | --- |
-| **Worktree** | An independent working directory of a project, with its own source files and configuration. No worktree is the baseline for another. |
+| **Worktree** | An independent working directory of a project, with its own source files and configuration. No worktree is the baseline for another. The main worktree holds the global cache, but Rolldown finds each result by its keys, not by the worktree that saved it. |
+| **Main worktree** | The worktree that holds the `.git` directory of the repository. The others are linked worktrees. |
+| **Workspace root** | The top directory that moves as a whole, such as the top directory of a worktree. See [0004 The workspace root](design-docs/0004-reuse-across-directories.md#the-workspace-root). |
 | **Local cache** | Project-local cache storage associated with one worktree. Use **local** as the short name. |
 | **Global cache** | Project-global cache storage available to worktrees of the same project. Use **global**, not **shared**, as the short name. It does not mean a cache across unrelated projects. |
 | **Host** | The program that calls Rolldown and supplies its options, such as a meta-framework built on Rolldown, the Rolldown CLI, or code that calls the Rolldown API directly. |
@@ -19,7 +21,8 @@ storage layout, record placement, or user-facing options.
 | **Module key** | The first key of a saved result in the persistent scan cache. Rolldown computes it before any hook of the module runs, from inputs such as the module id, the content hash of the module file, the options hash, and the build dependencies. It finds the dependency lists of the module. See [0002 Keys](design-docs/0002-persistent-scan-cache.md#keys). |
 | **Dependency key** | The second key of a saved result. Rolldown computes it from one dependency list of the module: each path in the list, and the state of the file at that path. With the module key, it finds the saved result. See [0002 Keys](design-docs/0002-persistent-scan-cache.md#keys). |
 | **Saved result** | What Rolldown saves for one module under the module key and the dependency key of the persistent scan cache. On a cache hit, Rolldown reuses it as a whole. See [0002](design-docs/0002-persistent-scan-cache.md#what-a-saved-result-holds). |
-| **Cached hook** | A plugin hook that has the persistent scan cache on: it sets `cache: true`, or the host turns the cache on for it with `assumeCacheableHooks`. |
+| **Relocatable result** | A saved result that is still correct when the workspace root is in another directory. See [0004 Which results can move](design-docs/0004-reuse-across-directories.md#which-results-can-move). |
+| **Cached hook** | A plugin hook that has the persistent scan cache on: it sets `cache: true` or `cache: 'relocatable'`, or the host turns the cache on for it with `assumeCacheableHooks`. |
 | **Creating resolution** | The resolution of a module id that reaches Rolldown's module loader first in a build. It creates the module and sets its first `meta` and `moduleSideEffects`. See [0003 Rules without the cache](design-docs/0003-module-meta-and-module-side-effects.md#rules-without-the-cache). |
 
 Reuse limits are defined in [goals.md](goals.md). Open questions about local
