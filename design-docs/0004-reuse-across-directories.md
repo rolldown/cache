@@ -263,10 +263,17 @@ worktree then reuses them.
 
 There is no second option for the directory in the main worktree.
 
-**Why two directories.** A result that only `/wt` can find is of no use to
-`/repo`. In the local cache, it goes away together with the worktree. Speed is
-not the reason: a warm build was not slower with one directory that also held
-the results of 7 other worktrees (see [Measurements](#measurements)).
+**Why the main worktree does not get every result.** Saving all results in
+`/repo` would also be correct. But a result that is not relocatable works only in
+the worktree that saved it. In `/repo`, such a result of `/wt` would only take up
+space:
+
+- `/repo` and the other worktrees can never use it.
+- When the user deletes `/wt`, the result stays in `/repo`, although nothing can
+  use it any more. In `/wt`, it is deleted together with the worktree.
+
+The reason is not speed. A build is as fast with one large directory as with a
+small one. See [Measurements](#measurements).
 
 **Finding the main worktree.** Rolldown reads the `.git` file of the worktree
 and the `commondir` file that it leads to. It does not start a `git` process.
@@ -362,8 +369,9 @@ median of at least 20 builds. Differences below about 2% are noise.
 | Cold | 727.0 ms | 738.4 ms |
 | Cache size | 14.5 MB | 9.9 MB |
 
-A warm build with a cache directory that holds the results of 8 worktrees
-(83 MB) took 301 ms, against 298 ms with its own directory.
+A large cache directory does not make a build slower. A warm build took 298 ms
+with a directory that holds only its own results (11 MB), and 301 ms with a
+directory that also holds the results of 7 other worktrees (83 MB).
 
 The linked worktree with two directories is not measured yet. It opens two
 indexes instead of one.
