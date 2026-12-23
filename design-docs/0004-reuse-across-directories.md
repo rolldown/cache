@@ -244,9 +244,17 @@ In the last row, the directory is outside the worktree. There is only one such
 directory for all worktrees, so everything goes there. The keys keep the results
 of the worktrees apart.
 
-**Lookup.** Rolldown looks in the global cache first and then in the local
-cache. The local cache can hold relocatable results too: those that could not be
-saved in the global cache.
+**Finding a saved result.** For each module, a build in `/wt` looks in two
+places and uses the first result that it finds:
+
+1. the global cache, in `/repo`;
+2. the local cache, in `/wt`.
+
+If neither has a result, the hooks run, and Rolldown saves the new result.
+
+A relocatable result is normally in the global cache. It is in the local cache
+only when Rolldown could not save it in `/repo`, for example because a sandbox
+does not allow it. So in step 2, Rolldown looks for relocatable results too.
 
 The main worktree does not need a cache of its own first. When a linked worktree
 builds before the main worktree does, Rolldown creates the directory in the main
