@@ -1,7 +1,8 @@
 # Glossary
 
-Terms used in cache discussions and designs. These definitions do not decide
-storage layout, record placement, or user-facing options.
+Terms used in cache discussions and designs. The design docs decide storage
+layout, record placement, and user-facing options. A definition here only links
+to them.
 
 | Term | Meaning |
 | --- | --- |
@@ -25,5 +26,6 @@ storage layout, record placement, or user-facing options.
 | **Cached hook** | A plugin hook that has the persistent scan cache on: it sets `cache: true` or `cache: 'relocatable'`, or the host turns the cache on for it with `assumeCacheableHooks`. |
 | **Creating resolution** | The resolution of a module id that reaches Rolldown's module loader first in a build. It creates the module and sets its first `meta` and `moduleSideEffects`. See [0003 Rules without the cache](design-docs/0003-module-meta-and-module-side-effects.md#rules-without-the-cache). |
 
-Reuse limits are defined in [goals.md](goals.md). Open questions about local
-and global storage are recorded in [scratchpad.md](scratchpad.md).
+Reuse limits are defined in [goals.md](goals.md). Local and global storage are
+defined in
+[0004 Where results are saved](design-docs/0004-reuse-across-directories.md#where-results-are-saved).

@@ -236,8 +236,11 @@ Status: `decided`.
 In a linked worktree, `dir` is resolved at the same place in the main worktree.
 With `cwd` = `/wt/packages/app` and `dir` = `node_modules/.cache/rolldown`, the
 global cache is `/repo/packages/app/node_modules/.cache/rolldown`, and the local
-cache is `/wt/packages/app/node_modules/.cache/rolldown`. Rolldown looks in the
-global cache first.
+cache is `/wt/packages/app/node_modules/.cache/rolldown`.
+
+**Lookup.** Rolldown looks in the global cache first and then in the local
+cache. The local cache can hold relocatable results too: those that could not be
+saved in the global cache.
 
 The main worktree does not need a cache of its own first. When a linked worktree
 builds before the main worktree does, Rolldown creates the directory in the main
@@ -255,6 +258,13 @@ the results of 7 other worktrees (see [Measurements](#measurements)).
 **Finding the main worktree.** Rolldown reads the `.git` file of the worktree
 and the `commondir` file that it leads to. It does not start a `git` process.
 
+**When Rolldown can read the main worktree but not write to it,** it still reuses
+the results there, and saves all new results in the local cache. An example is a
+tool that runs in a sandbox and may write only to its own worktree. So its first
+build is fast too. Rolldown checks once, when it creates the cache, whether it
+can write. If a write fails later, the results are not saved, as in
+[0002](0002-persistent-scan-cache.md#damaged-data-and-versions).
+
 **When there is no usable main worktree,** the linked worktree keeps everything
 in its local cache, and the build does not fail. This is so when:
 
@@ -263,10 +273,8 @@ in its local cache, and the build does not fail. This is so when:
 - `cwd` is in a submodule, which is a repository of its own;
 - the package does not exist in the main worktree, for example a new package on
   a branch;
-- Rolldown cannot write to the main worktree, for example in a sandbox. It
-  checks this once, when it creates the cache. If a write fails later, the
-  results are not saved, as in
-  [0002](0002-persistent-scan-cache.md#damaged-data-and-versions).
+- the main worktree is gone. See
+  [below](#when-the-main-worktree-goes-away).
 
 ### When the main worktree goes away
 
@@ -280,6 +288,14 @@ user deletes or moves the directory by hand.
 | It was moved | The local cache, until `git worktree repair`. Then the global cache at the new place. |
 | Only its cache or `node_modules` was deleted | The global cache is filled again. |
 | It was deleted and cloned again | The new clone does not know the linked worktree, so the local cache is used. |
+
+### Removing old results
+
+The global cache gets the results of every branch, so it grows faster than a
+cache for one worktree. The rule of M1 stays: Rolldown removes results only when
+`maxAge` is set. See
+[0002 Removing saved results](0002-persistent-scan-cache.md#removing-saved-results).
+A host that turns the cache on for its users should pass a `maxAge`.
 
 ### Several builds at the same time
 
@@ -305,10 +321,10 @@ Several processes can use one cache directory without a lock, as in M1. See
   the package manager writes when it installs, such as
   `node_modules/.pnpm/lock.yaml`, as a build dependency. Without it, two
   worktrees with different versions of a package can give wrong output.
-- **The same Rolldown build.** The module key holds the hash of the native
-  binary, so worktrees share results only when they run the same build. This
-  also keeps platforms apart. The WASI build has no such hash. Whether its keys
-  can be the same on two platforms is not tested.
+- **The same Rolldown build and platform.** The module key holds the hash of the
+  native binary, so worktrees share results only when they run the same build on
+  the same platform. The WASI build has no such hash. There, the module key holds
+  the operating system and the CPU architecture instead.
 - **The same file contents.** A checkout with other line endings has other
   content hashes and shares nothing.
 
@@ -321,6 +337,8 @@ Out of scope here. Without these changes, a Vite project shares nothing:
 2. It passes an absolute `dir`, so the rule for linked worktrees does not
    apply.
 3. Its own plugins must declare `'relocatable'` where it is true.
+4. It passes no `maxAge`, so the global cache would only grow. It should pass a
+   default.
 
 ## Measurements
 
@@ -357,13 +375,13 @@ Compare each output with a build without the cache.
 6. For each option in [Options](#options), a build with an absolute path. Check
    the output, what is shared, and the warning.
 7. Each row of
-   [When the main worktree goes away](#when-the-main-worktree-goes-away), and
-   each case without a usable main worktree.
+   [When the main worktree goes away](#when-the-main-worktree-goes-away), a main
+   worktree that is read-only, and each case without a usable main worktree.
 8. Watch mode and dev mode: writes to the global cache do not start a rebuild.
 
 ## Open questions
 
 - **Removing old results with several processes.** `maxAge` is not tested while
-  other worktrees read the same directory. Without `maxAge`, the global cache
-  only grows. Merging small files, which happens without `maxAge` too, is
-  tested: 4 processes with 14 changed builds each gave correct output.
+  other worktrees read the same directory. This must be tested before the
+  implementation merges. Merging small files, which happens without `maxAge`
+  too, is tested: 4 processes with 14 changed builds each gave correct output.

@@ -124,6 +124,7 @@ before it runs a hook of the module.
 | --- | --- |
 | The Rolldown version | See the note below. |
 | The content hash of the native binary | See the note below. |
+| The operating system and the CPU architecture | Only in the WASI build, which has no native binary. |
 | `cacheKey` | A string that the host passes for inputs that Rolldown cannot see. See [Host inputs](#host-inputs). |
 | The options hash | See [Options hash](#options-hash). |
 | The content hash of each build dependency | See [Host inputs](#host-inputs). |
@@ -946,6 +947,7 @@ uses Vite as the example host. The same rules apply to any other host.
 | Normalized options ([`NormalizedBundlerOptions`][nbo]) | Rolldown | Module key, as the [options hash](#options-hash) | Every module | `proposed` |
 | The Rolldown version | Rolldown | Module key | Every module | `proposed` |
 | The content hash of the native binary | Rolldown | Module key | Every module | `proposed` |
+| The operating system and the CPU architecture (WASI build only) | Rolldown | Module key | Every module | `proposed` |
 | `cacheKey` | Host | Module key | Every module | `proposed` |
 | A [build dependency](../glossary.md) | Host | Module key | Every module | `proposed` |
 | The watch mode (`this.meta.watchMode`) | Rolldown | Module key | Every module | `decided` |
@@ -956,8 +958,9 @@ removes cache data only by `maxAge`. See
 
 Seen from one module, its saved result is reused only when all of these hold:
 
-1. The Rolldown version, the content hash of the native binary, and
-   `cacheKey` are the same.
+1. The Rolldown version, the content hash of the native binary (in the WASI
+   build, the operating system and the CPU architecture), and `cacheKey` are
+   the same.
 2. The options hash is the same.
 3. The watch mode is the same.
 4. No build dependency changed.
