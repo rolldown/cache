@@ -176,9 +176,9 @@ says when Rolldown gets the state of a registered file.
 **Lookup.** For a module, Rolldown computes the module key and reads its
 dependency lists, newest first. For each list it computes the dependency key
 and looks for a saved result under the module key and the dependency key. It
-uses the first one it finds. This is a cache hit. Rolldown does not use a
-saved result when one of the two checks in [Keys](#keys) fails. If Rolldown
-finds no saved result that it can use, it is a cache miss: Rolldown runs the
+uses the first one that it finds and can use. This is a cache hit. Rolldown does not use a
+saved result when one of the two checks in [Keys](#keys) fails, and goes on with
+the next one. If Rolldown finds no saved result that it can use, it is a cache miss: Rolldown runs the
 hooks. [Writing](#when-the-cache-is-used) says when Rolldown saves a new
 result.
 
@@ -659,7 +659,6 @@ fields for each import:
 | The path of its `package.json` | the path of `package_json` |
 | Whether the resolved module id was the path of a file | See the note on a resolved file that is gone, below. |
 | The `meta` and `moduleSideEffects` values from the hook | [0003 Saving and reuse](0003-module-meta-and-module-side-effects.md#saving-and-reuse) |
-| Or: the module was not found | [`ResolveError::NotFound`][not_found] |
 
 The other fields are not saved. Rolldown fills them in again from the saved
 fields:
@@ -749,7 +748,6 @@ does it again when it reuses the saved result:
 | A hook calls `this.warn`, `this.info`, or `this.debug` | Prints the same log. |
 | Rolldown reads the module file from disk | Adds the file to the watched files, as [`load_source`][load_source] does today. |
 | Rolldown finds the tsconfig that governs the module | Adds the tsconfig to the watched files and to the [transform dependencies][td] of the module. |
-| `resolveId` finds no module | Gives the saved "not found" result to the code in [`resolve_dependencies`][not_found] that runs after resolution. It treats the import as external and prints the warning, as it does today. |
 | A Rust plugin sets its meta for a module | See [0003 Rust plugins](0003-module-meta-and-module-side-effects.md#rust-plugins). |
 
 **The tsconfig of a module.** Steps that a restart skips read the tsconfig:
@@ -805,6 +803,18 @@ also gets none when a cached hook does one of these:
 
 [Future work](#future-work) lists a possible fix for a hook that calls
 `this.load`.
+
+Two more modules get no saved result, whatever their hooks do:
+
+- **An import of the module was not found** ([`ResolveError::NotFound`][not_found]).
+  Rolldown treats such an import as external, or leaves an optional `require`
+  as it is. A saved "not found" would never be checked again, so the import
+  would stay external after the user installs the package or creates the file.
+  The cost is that a module with an optional `require` that is not installed
+  runs its hooks on every start.
+- **The tsconfig of the module could not be loaded,** for example because it
+  extends a file that a tool generates later. Rolldown does not know the files
+  that the tsconfig depends on, so it could not see when the problem is gone.
 
 **A module that depends on a file that the build writes.** For example, a
 hook registers `reports/stats.json`, which every build writes again. When

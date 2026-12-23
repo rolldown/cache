@@ -76,6 +76,9 @@ the workspace root is in another directory.
   and the sources of a sourcemap.
 - Text that the plugin writes must not depend on the directory. It holds no
   absolute path and no value made from one, such as a hash of the module id.
+- The hook registers every file that its result depends on with
+  `this.addWatchFile`, also a file that it looked for and did not find. The file
+  can exist in another worktree.
 - The promise says nothing about other platforms. See [Limits](#limits).
 
 **Why a declaration.** Rolldown could search the saved bytes for the path of
@@ -122,9 +125,10 @@ A module gets the lowest value of:
      in a global package store;
    - a path holds the workspace root after its start, as in
      `/repo/a.js?from=/repo/b.js`;
-   - an import names a file in the workspace root by its absolute path, as in
-     `import '/repo/src/x.js'`. In another worktree, this import still means the
-     file in `/repo`;
+   - an import names a file in the workspace root by its absolute path, also as
+     a `file://` URL, or by a relative path that leaves the workspace root and
+     comes back. An example is `import '/repo/src/x.js'`. In another worktree,
+     this import still means the file in `/repo`;
 4. `true`, when Rolldown cannot move a path in an option. See
    [Options](#options).
 
@@ -195,8 +199,8 @@ In the second case, all results of the build get the value `true`. The cache
 still works, but a linked worktree keeps these results in its local cache and
 adds nothing to the global cache.
 
-In a linked worktree, Rolldown also prints one warning
-(`PERSISTENT_CACHE_NOT_RELOCATABLE`), because the user cannot see otherwise why
+In a linked worktree, Rolldown also prints a warning
+(`PERSISTENT_CACHE_NOT_RELOCATABLE`), once for each bundler, because the user cannot see otherwise why
 the cache is reused less. The warning is only about reuse. The output is correct
 and the cache still works:
 
@@ -236,25 +240,45 @@ For example, `/wt` is a linked worktree of `/repo`, and the build runs in
 | `/shared/cache` | `/shared/cache` | `/shared/cache` |
 
 The first two rows are the same directory, written in two ways, so they behave
-the same. To get the place in the main worktree, Rolldown replaces the workspace
+the same. Rolldown resolves `dir` against `cwd` and removes every `..` first. To
+get the place in the main worktree, Rolldown replaces the workspace
 root in the path, here `/wt`, with the top directory of the main worktree, here
 `/repo`.
 
 In the last row, the directory is outside the worktree. There is only one such
 directory for all worktrees, so everything goes there. The keys keep the results
-of the worktrees apart.
+of the worktrees apart. The same holds when the two places are one directory
+because of a symbolic link.
 
 **Finding a saved result.** For each module, a build in `/wt` looks in two
-places and uses the first result that it finds:
+places and uses the first result that it finds and can use:
 
 1. the global cache, in `/repo`;
 2. the local cache, in `/wt`.
 
-If neither has a result, the hooks run, and Rolldown saves the new result.
+If neither has such a result, the hooks run, and Rolldown saves the new result.
 
 A relocatable result is normally in the global cache. It is in the local cache
 only when Rolldown could not save it in `/repo`, for example because a sandbox
 does not allow it. So in step 2, Rolldown looks for relocatable results too.
+
+**A result that is found but cannot be used.** Rolldown checks the files of a
+result before it uses it, as in
+[0002](0002-persistent-scan-cache.md#what-a-saved-result-holds). For example,
+`main.js` imports `./b`, and the branch in `/wt` renamed `b.js` to `b.ts`. The
+result from `/repo` points at `b.js`, which does not exist in `/wt`. Then:
+
+- Rolldown goes on with the next result, and with the next place.
+- If the hooks have to run, the new result gets the value `true`. So it is saved
+  for `/wt` only, and the next build in `/wt` finds it. The two worktrees do not
+  replace each other's result again and again.
+
+**Symbolic links.** `/wt/node_modules` can be a symbolic link to
+`/repo/node_modules`. A result from `/repo` would then point at
+`/wt/node_modules/dep`, while the resolver gives the real path in `/repo`. The
+bundle would hold `dep` two times. So Rolldown saves whether a resolved file was
+at its real path. If it was, and it is not in the other worktree, the result
+cannot be used there.
 
 The main worktree does not need a cache of its own first. When a linked worktree
 builds before the main worktree does, Rolldown creates the directory in the main
@@ -281,9 +305,12 @@ and the `commondir` file that it leads to. It does not start a `git` process.
 **When Rolldown can read the main worktree but not write to it,** it still reuses
 the results there, and saves all new results in the local cache. An example is a
 tool that runs in a sandbox and may write only to its own worktree. So its first
-build is fast too. Rolldown checks once, when it creates the cache, whether it
-can write. If a write fails later, the results are not saved, as in
-[0002](0002-persistent-scan-cache.md#damaged-data-and-versions).
+build is fast too.
+
+Rolldown does not test in advance whether it can write. When a write to the
+global cache fails, it writes the same results to the local cache, and uses only
+the local cache for new results until the process ends. It prints a warning only
+when the local write fails too.
 
 **When there is no usable main worktree,** the linked worktree keeps everything
 in its local cache, and the build does not fail. This is so when:
@@ -292,7 +319,8 @@ in its local cache, and the build does not fail. This is so when:
   worktrees of a bare repository is out of scope for now;
 - `cwd` is in a submodule, which is a repository of its own;
 - the package does not exist in the main worktree, for example a new package on
-  a branch;
+  a branch. When `cwd` has a `package.json`, the same place in the main worktree
+  must have one too;
 - the main worktree is gone. See
   [below](#when-the-main-worktree-goes-away).
 
@@ -304,7 +332,7 @@ user deletes or moves the directory by hand.
 | What happened | Behavior of a linked worktree |
 | --- | --- |
 | It was deleted before the build | Everything goes to the local cache. The relocatable modules run their hooks once more. |
-| It was deleted during a build or in watch mode | The output is correct. Rolldown does not create the deleted directory again. |
+| It was deleted during a build or in watch mode | The output is correct. New results go to the local cache. Rolldown does not create the deleted directory again. |
 | It was moved | The local cache, until `git worktree repair`. Then the global cache at the new place. |
 | Only its cache or `node_modules` was deleted | The global cache is filled again. |
 | It was deleted and cloned again | The new clone does not know the linked worktree, so the local cache is used. |
@@ -316,6 +344,12 @@ cache for one worktree. The rule of M1 stays: Rolldown removes results only when
 `maxAge` is set. See
 [0002 Removing saved results](0002-persistent-scan-cache.md#removing-saved-results).
 A host that turns the cache on for its users should pass a `maxAge`.
+
+The global cache is one directory for all worktrees, so the shortest `maxAge`
+of all builds that use it applies to every result in it. A build without
+`maxAge` does not note that it used a result. So all worktrees should use the
+same `maxAge`. Otherwise results are removed too early, and their hooks run
+again. The output stays correct.
 
 ### Several builds at the same time
 
@@ -336,7 +370,16 @@ Several processes can use one cache directory without a lock, as in M1. See
   [Future work in 0002](0002-persistent-scan-cache.md#future-work-2).
 - **The other inputs that M1 does not track.** The whole list in
   [0002 Caveats](0002-persistent-scan-cache.md#caveats) applies between
-  worktrees too, for example a nearer `tsconfig.json` on another branch.
+  worktrees too. The effect can also go the other way: a build in one worktree
+  can change the next output of another worktree that did not change.
+- **Patterns that match a directory above the workspace root.** Hook filters and
+  `external` see the absolute path. A filter such as `/tests/` matches every
+  module of a worktree at `/work/add-tests`, and no module of `/work/repo`. A
+  reused result keeps the decision of the other worktree, so the output can be
+  wrong.
+- **`cwd` through a symbolic link.** Worktrees share results only when `cwd` is
+  written in the same form in each of them. Normally this is the real path, which
+  `process.cwd()` gives.
 - **Different installed packages.** As in M1, the host must pass the file that
   the package manager writes when it installs, such as
   `node_modules/.pnpm/lock.yaml`, as a build dependency. Without it, two
@@ -396,7 +439,13 @@ Compare each output with a build without the cache.
 7. Each row of
    [When the main worktree goes away](#when-the-main-worktree-goes-away), a main
    worktree that is read-only, and each case without a usable main worktree.
-8. Watch mode and dev mode: writes to the global cache do not start a rebuild.
+8. Watch mode and dev mode: writes to any cache directory below a watched
+   directory do not start a rebuild, also in a worktree inside the main worktree.
+9. A linked worktree whose `node_modules` is a symbolic link to the one of the
+   main worktree. Each dependency is in the bundle once.
+10. A file that was renamed on the branch. From the second build on, no hook runs.
+11. A worktree with an import that cannot be resolved, or with a tsconfig that
+    cannot be loaded, is built first. The main worktree gets the correct output.
 
 ## Open questions
 
