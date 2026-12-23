@@ -355,8 +355,8 @@ experimental: {
 ```
 
 A relative path is resolved against `cwd`. Rolldown has no default directory.
-In a linked worktree, a relative `dir` also names a directory in the main
-worktree. See
+In a linked worktree, a `dir` inside the worktree also stands for the same place
+in the main worktree. See
 [0004 Where results are saved](0004-reuse-across-directories.md#where-results-are-saved).
 
 `experimental.cache` also turns the cache on and off:

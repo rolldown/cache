@@ -227,16 +227,24 @@ Rolldown cannot see a path in a `cacheKey` that is already a hash.
 
 Status: `decided`.
 
-| `cwd` | `dir` | Relocatable results | Other results |
+| Build in | `dir` | Relocatable results | Other results |
 | --- | --- | --- | --- |
-| in a linked worktree | relative | the main worktree | the linked worktree |
-| in the main worktree, or not in git | relative | `dir` in `cwd` | the same directory |
-| any | absolute | `dir` | the same directory |
+| a linked worktree | inside that worktree | the same place in the main worktree | `dir` |
+| a linked worktree | outside that worktree | `dir` | `dir` |
+| the main worktree, or not in git | any | `dir` | `dir` |
 
-In a linked worktree, `dir` is resolved at the same place in the main worktree.
-With `cwd` = `/wt/packages/app` and `dir` = `node_modules/.cache/rolldown`, the
-global cache is `/repo/packages/app/node_modules/.cache/rolldown`, and the local
-cache is `/wt/packages/app/node_modules/.cache/rolldown`.
+Only the place counts, not how the path is written. For a linked worktree `/wt`
+of `/repo` and `cwd` = `/wt/packages/app`:
+
+| `dir` | Global cache | Local cache |
+| --- | --- | --- |
+| `node_modules/.cache` | `/repo/packages/app/node_modules/.cache` | `/wt/packages/app/node_modules/.cache` |
+| `/wt/packages/app/node_modules/.cache` | `/repo/packages/app/node_modules/.cache` | `/wt/packages/app/node_modules/.cache` |
+| `/wt/.cache` | `/repo/.cache` | `/wt/.cache` |
+| `/shared/cache` | `/shared/cache` | `/shared/cache` |
+
+To get the global cache, Rolldown replaces the top directory of the linked
+worktree in the path with the top directory of the main worktree.
 
 **Lookup.** Rolldown looks in the global cache first and then in the local
 cache. The local cache can hold relocatable results too: those that could not be
@@ -247,8 +255,9 @@ builds before the main worktree does, Rolldown creates the directory in the main
 worktree and saves the relocatable results there. The first build of the main
 worktree then reuses them.
 
-There is no second directory option. An absolute `dir` keeps everything in one
-place, for a user who wants to choose it.
+There is no second directory option. A `dir` outside the worktree keeps
+everything in one place, for a user who wants to choose it. The keys keep the
+results of the worktrees apart there.
 
 **Why two directories.** A result that only `/wt` can find is of no use to
 `/repo`. In the local cache, it goes away together with the worktree. Speed is
@@ -334,10 +343,8 @@ Out of scope here. Without these changes, a Vite project shares nothing:
 
 1. Its `cacheKey` is a hash of the resolved config, which holds the absolute
    `root`.
-2. It passes an absolute `dir`, so the rule for linked worktrees does not
-   apply.
-3. Its own plugins must declare `'relocatable'` where it is true.
-4. It passes no `maxAge`, so the global cache would only grow. It should pass a
+2. Its own plugins must declare `'relocatable'` where it is true.
+3. It passes no `maxAge`, so the global cache would only grow. It should pass a
    default.
 
 ## Measurements
