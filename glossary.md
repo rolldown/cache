@@ -8,7 +8,7 @@ to them.
 | --- | --- |
 | **Worktree** | An independent working directory of a project, with its own source files and configuration. No worktree is the baseline for another. The main worktree holds the global cache, but Rolldown finds each result by its keys, not by the worktree that saved it. |
 | **Main worktree** | The worktree that holds the `.git` directory of the repository. The others are linked worktrees. |
-| **Workspace root** | The top directory that moves as a whole, such as the top directory of a worktree. See [0004 The workspace root](design-docs/0004-reuse-across-directories.md#the-workspace-root). |
+| **Workspace root** | The directory that moves as a whole: the top directory of the git worktree that holds `cwd`, or `cwd` outside git. See [0004 The workspace root](design-docs/0004-reuse-across-directories.md#the-workspace-root). |
 | **Local cache** | Project-local cache storage associated with one worktree. Use **local** as the short name. |
 | **Global cache** | Project-global cache storage available to worktrees of the same project. Use **global**, not **shared**, as the short name. It does not mean a cache across unrelated projects. |
 | **Host** | The program that calls Rolldown and supplies its options, such as a meta-framework built on Rolldown, the Rolldown CLI, or code that calls the Rolldown API directly. |

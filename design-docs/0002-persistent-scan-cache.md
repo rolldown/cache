@@ -1017,8 +1017,7 @@ Rules:
   different ones.
 - **`experimental.cache`:** only `assumeCacheableHooks` is hashed. `cacheKey`
   and `buildDependencies` are inputs of the module key by themselves. `dir`
-  and `maxAge` do not change scan results. Of `workspaceRoot`, only the position
-  of `cwd` in it is hashed. `assumeUnchanged` changes the form
+  and `maxAge` do not change scan results. `assumeUnchanged` changes the form
   of the module key and the dependency key by itself. See [Files under
   `assumeUnchanged` paths](#files-under-assumeunchanged-paths).
 - **Plugins** contribute only their names, in order. Plugin options and plugin
@@ -1042,7 +1041,6 @@ The host passes these values under `experimental.cache`:
 experimental: {
   cache?: false | {
     dir: string,
-    workspaceRoot?: string,
     maxAge?: number,
     cacheKey?: string,
     buildDependencies?: string[],
@@ -1054,9 +1052,6 @@ experimental: {
 
 **`dir`** is the directory of the cache. It is required. It is defined in
 [The cache directory](#the-cache-directory).
-
-**`workspaceRoot`** is the directory that moves as a whole. It is defined in
-[0004 The workspace root](0004-reuse-across-directories.md#the-workspace-root).
 
 **`maxAge`** is the time after which Rolldown removes cache data that was not
 used. It is defined in [Removing saved results](#removing-saved-results).

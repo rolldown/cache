@@ -137,22 +137,12 @@ Status: `decided`.
 ### The workspace root
 
 The workspace root is the directory that moves as a whole. Everything in it
-keeps its place relative to everything else in it.
+keeps its place relative to everything else in it. Rolldown finds it by itself:
 
-```ts
-experimental: {
-  cache: {
-    dir: 'node_modules/.cache/rolldown',
-    workspaceRoot: '/repo', // optional
-  },
-}
-```
-
-| Case | Workspace root |
+| `cwd` | Workspace root |
 | --- | --- |
-| `workspaceRoot` is set | that directory. A relative path is resolved against `cwd`. |
-| `cwd` is in a git worktree | the top directory of that worktree |
-| otherwise | `cwd` |
+| in a git worktree | the top directory of that worktree |
+| not in git | `cwd` |
 
 `cwd` is not enough. In a monorepo, `cwd` is `/repo/packages/app`, but its
 dependencies are often in `/repo/node_modules`. With `cwd` as the root, every
@@ -160,11 +150,9 @@ module that imports such a dependency could be reused only in its own
 directory. A git worktree is copied as a whole, so its top directory is exactly
 what moves.
 
-If `cwd` is not inside the `workspaceRoot` that is set, Rolldown prints a
-warning and acts as if it was not set. The option is not called `root`, because
-Vite's `root` is the project directory. Vite uses the same word:
-`searchForWorkspaceRoot` often finds the same directory, from the workspace file
-of the package manager.
+There is no option for it. Only a monorepo that is built outside git, at a path
+that changes, would need one. There, the importers of a dependency outside `cwd`
+are not relocatable, and the output is still correct.
 
 ### How paths are saved
 
@@ -243,8 +231,8 @@ of `/repo` and `cwd` = `/wt/packages/app`:
 | `/wt/.cache` | `/repo/.cache` | `/wt/.cache` |
 | `/shared/cache` | `/shared/cache` | `/shared/cache` |
 
-To get the global cache, Rolldown replaces the top directory of the linked
-worktree in the path with the top directory of the main worktree.
+To get the global cache, Rolldown replaces the workspace root in the path with
+the top directory of the main worktree.
 
 **Lookup.** Rolldown looks in the global cache first and then in the local
 cache. The local cache can hold relocatable results too: those that could not be
