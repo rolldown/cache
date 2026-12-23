@@ -125,6 +125,12 @@ A module gets the lowest value of:
      in a global package store;
    - a path holds the workspace root after its start, as in
      `/repo/a.js?from=/repo/b.js`;
+   - a module inside the workspace root has a sourcemap source, a path in a log
+     or an `originalFileName` that is outside it;
+   - a resolved file has no `package.json` in any directory above it. Another
+     directory can have one above the workspace root;
+   - an `assetFileNames` function gave the name of an emitted file, because the
+     function gets absolute paths;
    - an import names a file in the workspace root by its absolute path, also as
      a `file://` URL, or by a relative path that leaves the workspace root and
      comes back. An example is `import '/repo/src/x.js'`. In another worktree,
@@ -174,7 +180,7 @@ a project has only one. When Rolldown saves a result, it cannot know whether
 another worktree will exist later.
 
 The module key of a result that is not relocatable also holds the absolute
-`cwd`. So no other directory finds it, also when two directories use one `dir`.
+`cwd`, as it is written and as its real path. So no other directory finds it, also when two directories use one `dir`.
 
 The position of `cwd` in the workspace root is part of every module key. So a
 result is never read with a workspace root that does not fit. Two packages of
@@ -195,7 +201,8 @@ an option in one of two ways:
   module is different in each directory, and no other directory finds the
   results.
 
-In the second case, all results of the build get the value `true`. The cache
+In the second case, all results of the build get the value `true`, and the build
+does not look for relocatable results of other directories. The cache
 still works, but a linked worktree keeps these results in its local cache and
 adds nothing to the global cache.
 
@@ -213,7 +220,9 @@ and the cache still works:
 It prints no warning in the main worktree or outside git, where a user who has
 only one directory loses nothing.
 
-Rolldown cannot see a path in a `cacheKey` that is already a hash.
+Rolldown cannot see a path in a `cacheKey` that is already a hash. It cannot look
+into a function either. A function in the options, such as `external`, must give
+the same answer when the workspace root is in another directory.
 
 ## Where results are saved
 
@@ -253,14 +262,20 @@ because of a symbolic link.
 **Finding a saved result.** For each module, a build in `/wt` looks in two
 places and uses the first result that it finds and can use:
 
-1. the global cache, in `/repo`;
-2. the local cache, in `/wt`.
+1. the local cache, in `/wt`;
+2. the global cache, in `/repo`.
 
 If neither has such a result, the hooks run, and Rolldown saves the new result.
 
+The local cache comes first, because a result that `/wt` saved for itself always
+fits `/wt`. In the same way, the main worktree looks for its own results that are
+not relocatable before it looks for relocatable ones. With the other order, a
+build in `/wt` could change the next output of `/repo`, although nothing in
+`/repo` changed.
+
 A relocatable result is normally in the global cache. It is in the local cache
 only when Rolldown could not save it in `/repo`, for example because a sandbox
-does not allow it. So in step 2, Rolldown looks for relocatable results too.
+does not allow it. So in step 1, Rolldown looks for relocatable results too.
 
 **A result that is found but cannot be used.** Rolldown checks the files of a
 result before it uses it, as in
@@ -276,9 +291,13 @@ result from `/repo` points at `b.js`, which does not exist in `/wt`. Then:
 **Symbolic links.** `/wt/node_modules` can be a symbolic link to
 `/repo/node_modules`. A result from `/repo` would then point at
 `/wt/node_modules/dep`, while the resolver gives the real path in `/repo`. The
-bundle would hold `dep` two times. So Rolldown saves whether a resolved file was
-at its real path. If it was, and it is not in the other worktree, the result
-cannot be used there.
+bundle would hold `dep` two times. So before Rolldown uses a result that another
+directory saved, it checks two things. If one of them fails, the result cannot
+be used:
+
+- A resolved file that was at its real path is at its real path here too.
+- For an import of a package, the first `node_modules/<package>` above the
+  importer leads to a place inside the workspace root.
 
 The main worktree does not need a cache of its own first. When a linked worktree
 builds before the main worktree does, Rolldown creates the directory in the main
@@ -377,6 +396,12 @@ Several processes can use one cache directory without a lock, as in M1. See
   module of a worktree at `/work/add-tests`, and no module of `/work/repo`. A
   reused result keeps the decision of the other worktree, so the output can be
   wrong.
+- **An absolute path into one worktree, in a file that all worktrees have.** An
+  example is a `paths` entry in `tsconfig.json` or a symbolic link with an
+  absolute target. Rolldown moves the resolved path, so the output can be wrong.
+- **Two dev servers at the same time.** The host and the port of the dev server
+  are part of the options hash. So worktrees whose dev servers use other ports
+  share nothing.
 - **`cwd` through a symbolic link.** Worktrees share results only when `cwd` is
   written in the same form in each of them. Normally this is the real path, which
   `process.cwd()` gives.
@@ -393,12 +418,17 @@ Several processes can use one cache directory without a lock, as in M1. See
 
 ## What Vite must change
 
-Out of scope here. Without these changes, a Vite project shares nothing:
+Out of scope here. Without the second and the third change, a Vite project
+shares nothing:
 
-1. Its `cacheKey` is a hash of the resolved config, which holds the absolute
+1. The plugins in https://github.com/vitejs/vite/pull/24085 call
+   `this.markNotCacheable()`, which this design removes. They must call
+   `this.cacheable(false, reason)`, and Vite's own plugin context needs this
+   method too.
+2. Its `cacheKey` is a hash of the resolved config, which holds the absolute
    `root`.
-2. Its own plugins must declare `'relocatable'` where it is true.
-3. It passes no `maxAge`, so the global cache would only grow. It should pass a
+3. Its own plugins must declare `'relocatable'` where it is true.
+4. It passes no `maxAge`, so the global cache would only grow. It should pass a
    default.
 
 ## Measurements
@@ -442,7 +472,8 @@ Compare each output with a build without the cache.
 8. Watch mode and dev mode: writes to any cache directory below a watched
    directory do not start a rebuild, also in a worktree inside the main worktree.
 9. A linked worktree whose `node_modules` is a symbolic link to the one of the
-   main worktree. Each dependency is in the bundle once.
+   main worktree, with a normal package and with a workspace package. Each
+   dependency is in the bundle once.
 10. A file that was renamed on the branch. From the second build on, no hook runs.
 11. A worktree with an import that cannot be resolved, or with a tsconfig that
     cannot be loaded, is built first. The main worktree gets the correct output.

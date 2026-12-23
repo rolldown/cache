@@ -155,8 +155,8 @@ also holds the content hash of the native binary that runs Rolldown: the
 it. Each local build then gets its own module keys. A release or preview
 binary has the same bytes after every install, so its module keys stay across
 reinstalls. The file time is not used, because a package manager writes
-installed files with the install time. On wasm the code has no file, and only
-the Rolldown version is used.
+installed files with the install time. On wasm the code has no file. There, the
+module key holds the operating system and the CPU architecture instead.
 [rolldown#12195](https://github.com/rolldown/rolldown/pull/12195) implements
 this.
 
@@ -182,9 +182,10 @@ the next one. If Rolldown finds no saved result that it can use, it is a cache m
 hooks. [Writing](#when-the-cache-is-used) says when Rolldown saves a new
 result.
 
-The paths in the module key and the dependency key, for example the module id
-and the paths in a dependency list, are relative to the
-[workspace root](../glossary.md). See
+In the module key and the dependency key, a path inside the
+[workspace root](../glossary.md) is relative to it. Any other path is absolute.
+A result that is not relocatable also has the absolute `cwd` in its module key.
+See
 [0004 Paths](0004-reuse-across-directories.md#paths).
 
 For example, `a.ts` does not change, so the module key stays the same. Its
