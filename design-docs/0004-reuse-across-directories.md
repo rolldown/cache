@@ -215,24 +215,34 @@ Rolldown cannot see a path in a `cacheKey` that is already a hash.
 
 Status: `decided`.
 
-| Build in | `dir` | Relocatable results | Other results |
-| --- | --- | --- | --- |
-| a linked worktree | inside that worktree | the same place in the main worktree | `dir` |
-| a linked worktree | outside that worktree | `dir` | `dir` |
-| the main worktree, or not in git | any | `dir` | `dir` |
+The user sets the place of the cache with the option
+[`experimental.cache.dir`](0002-persistent-scan-cache.md#the-cache-directory),
+for example `dir: 'node_modules/.cache'`.
 
-Only the place counts, not how the path is written. For a linked worktree `/wt`
-of `/repo` and `cwd` = `/wt/packages/app`:
+- **In the main worktree, and outside git,** all results go there, as in M1.
+- **In a linked worktree,** relocatable results go to the same place in the main
+  worktree. This is the [global cache](../glossary.md). All other results go to
+  the place in the linked worktree itself. This is its
+  [local cache](../glossary.md).
 
-| `dir` | Global cache | Local cache |
+For example, `/wt` is a linked worktree of `/repo`, and the build runs in
+`/wt/packages/app`:
+
+| The user writes `dir` as | Relocatable results go to (global cache) | Other results go to (local cache) |
 | --- | --- | --- |
 | `node_modules/.cache` | `/repo/packages/app/node_modules/.cache` | `/wt/packages/app/node_modules/.cache` |
 | `/wt/packages/app/node_modules/.cache` | `/repo/packages/app/node_modules/.cache` | `/wt/packages/app/node_modules/.cache` |
 | `/wt/.cache` | `/repo/.cache` | `/wt/.cache` |
 | `/shared/cache` | `/shared/cache` | `/shared/cache` |
 
-To get the global cache, Rolldown replaces the workspace root in the path with
-the top directory of the main worktree.
+The first two rows are the same directory, written in two ways, so they behave
+the same. To get the place in the main worktree, Rolldown replaces the workspace
+root in the path, here `/wt`, with the top directory of the main worktree, here
+`/repo`.
+
+In the last row, the directory is outside the worktree. There is only one such
+directory for all worktrees, so everything goes there. The keys keep the results
+of the worktrees apart.
 
 **Lookup.** Rolldown looks in the global cache first and then in the local
 cache. The local cache can hold relocatable results too: those that could not be
@@ -243,9 +253,7 @@ builds before the main worktree does, Rolldown creates the directory in the main
 worktree and saves the relocatable results there. The first build of the main
 worktree then reuses them.
 
-There is no second directory option. A `dir` outside the worktree keeps
-everything in one place, for a user who wants to choose it. The keys keep the
-results of the worktrees apart there.
+There is no second option for the directory in the main worktree.
 
 **Why two directories.** A result that only `/wt` can find is of no use to
 `/repo`. In the local cache, it goes away together with the worktree. Speed is
