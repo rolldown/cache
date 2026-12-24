@@ -135,10 +135,29 @@ A module gets the lowest value of:
      a `file://` URL, or by a relative path that leaves the workspace root and
      comes back. An example is `import '/repo/src/x.js'`. In another worktree,
      this import still means the file in `/repo`;
-4. `true`, when Rolldown cannot move a path in an option. See
+4. `true`, when a hook `filter` gives another answer because of a directory above
+   the workspace root. See [Filters](#filters);
+5. `true`, when Rolldown cannot move a path in an option. See
    [Options](#options).
 
-A module that no hook handled is relocatable, unless 3 or 4 applies.
+A module that no hook handled is relocatable, unless 3, 4 or 5 applies.
+
+### Filters
+
+A hook `filter` sees the absolute path, so it can match a directory above the
+workspace root. For example, the main worktree is `/home/me/src/repo`, a linked
+worktree is `/home/me/wt`, and a plugin has the filter `/\/src\//`:
+
+| Module | In `/home/me/src/repo` | In `/home/me/wt` | Shared |
+| --- | --- | --- | --- |
+| `src/c.js` | matches | matches | yes |
+| `lib/a.js` | matches, because of the `src` above the repository | does not match | no |
+
+For each module, Rolldown compares the answer of the filter for the complete path
+with the answer for the path relative to the workspace root. If they differ, the
+module gets the value `true`, and the build does not look for a relocatable
+result of it. This check is needed only for filters that match the directory of
+the workspace root itself, so a normal build does no extra work.
 
 ## Paths
 
@@ -391,11 +410,6 @@ Several processes can use one cache directory without a lock, as in M1. See
   [0002 Caveats](0002-persistent-scan-cache.md#caveats) applies between
   worktrees too. The effect can also go the other way: a build in one worktree
   can change the next output of another worktree that did not change.
-- **Patterns that match a directory above the workspace root.** Hook filters and
-  `external` see the absolute path. A filter such as `/tests/` matches every
-  module of a worktree at `/work/add-tests`, and no module of `/work/repo`. A
-  reused result keeps the decision of the other worktree, so the output can be
-  wrong.
 - **An absolute path into one worktree, in a file that all worktrees have.** An
   example is a `paths` entry in `tsconfig.json` or a symbolic link with an
   absolute target. Rolldown moves the resolved path, so the output can be wrong.
