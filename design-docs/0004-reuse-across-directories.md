@@ -423,9 +423,11 @@ Several processes can use one cache directory without a lock, as in M1. See
 - **An absolute path into one worktree, in a file that all worktrees have.** An
   example is a `paths` entry in `tsconfig.json` or a symbolic link with an
   absolute target. Rolldown moves the resolved path, so the output can be wrong.
-- **Two dev servers at the same time.** The host and the port of the dev server
-  are part of the options hash. So worktrees whose dev servers use other ports
-  share nothing.
+- **Another port of Rolldown's own dev server.** With `dev()` of Rolldown, the
+  host and the port are in the text of the default client
+  (`devMode.implement`), and that text is part of the options hash. So a build
+  with another port reuses nothing, also in one directory. Bundled dev in Vite
+  passes an empty text, so it is not affected.
 - **`cwd` through a symbolic link.** Worktrees share results only when `cwd` is
   written in the same form in each of them. Normally this is the real path, which
   `process.cwd()` gives.
