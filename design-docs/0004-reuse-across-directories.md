@@ -307,16 +307,26 @@ result from `/repo` points at `b.js`, which does not exist in `/wt`. Then:
   for `/wt` only, and the next build in `/wt` finds it. The two worktrees do not
   replace each other's result again and again.
 
-**Symbolic links.** `/wt/node_modules` can be a symbolic link to
-`/repo/node_modules`. A result from `/repo` would then point at
-`/wt/node_modules/dep`, while the resolver gives the real path in `/repo`. The
-bundle would hold `dep` two times. So before Rolldown uses a result that another
-directory saved, it checks two things. If one of them fails, the result cannot
-be used:
+**Symbolic links.** A path can lead to another file in another worktree. For
+example, `/wt/node_modules` is a symbolic link to `/repo/node_modules`:
+
+- A module that is reused from `/repo` gets the moved path
+  `/wt/node_modules/dep/index.js`.
+- For a module that runs its hooks, the resolver follows the link and gives
+  `/repo/node_modules/dep/index.js`.
+
+It is one file, but Rolldown sees two modules, and the bundle holds `dep` two
+times. So before Rolldown uses a result that another directory saved, it checks
+two things. If one of them fails, the result cannot be used:
 
 - A resolved file that was at its real path is at its real path here too.
 - For an import of a package, the first `node_modules/<package>` above the
   importer leads to a place inside the workspace root.
+
+The check covers every link, also one in a source directory. It is not needed for
+a result that this directory saved itself. It is also not needed when
+`resolve.symlinks` is `false`, because the resolver then keeps the path as it is
+written, and both modules get the same path.
 
 The main worktree does not need a cache of its own first. When a linked worktree
 builds before the main worktree does, Rolldown creates the directory in the main
