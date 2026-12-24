@@ -22,7 +22,7 @@ Main decisions (`decided`):
 
 1. **A plugin declares** that the result of a hook is still correct in another
    directory: `cache: 'relocatable'`. Rolldown does not guess.
-2. **Paths are saved relative to the [workspace root](../glossary.md)**, and
+2. **Paths are saved relative to the [worktree root](../glossary.md)**, and
    Rolldown adds the current root when it reads them.
 3. **A linked worktree uses the cache of the main worktree** for relocatable
    results. All other results stay in its own cache directory.
@@ -50,7 +50,7 @@ The values are ordered from low to high:
 | --- | --- |
 | `false`, or not set | never |
 | `true` | in the directory that saved it |
-| `'relocatable'` | also when the workspace root is in another directory |
+| `'relocatable'` | also when the worktree root is in another directory |
 
 ```js
 transform: {
@@ -69,7 +69,7 @@ fail the build.
 
 **The promise.** With `'relocatable'`, the plugin promises that the code, the
 sourcemap, the `meta`, the logs and the emitted files are still correct when
-the workspace root is in another directory.
+the worktree root is in another directory.
 
 - Paths that Rolldown handles itself may be absolute, because Rolldown moves
   them: resolved ids, files given to `this.addWatchFile`, module paths in logs,
@@ -121,22 +121,22 @@ A module gets the lowest value of:
 2. every `this.cacheable` call in these hooks;
 3. `true`, when Rolldown cannot move a path of the module:
    - a resolved id, its `package.json`, a watched file or an emitted chunk is
-     outside the [workspace root](#the-workspace-root), for example a dependency
+     outside the [worktree root](#the-worktree-root), for example a dependency
      in a global package store;
-   - a path holds the workspace root after its start, as in
+   - a path holds the worktree root after its start, as in
      `/repo/a.js?from=/repo/b.js`;
-   - a module inside the workspace root has a sourcemap source, a path in a log
+   - a module inside the worktree root has a sourcemap source, a path in a log
      or an `originalFileName` that is outside it;
    - a resolved file has no `package.json` in any directory above it. Another
-     directory can have one above the workspace root;
+     directory can have one above the worktree root;
    - an `assetFileNames` function gave the name of an emitted file, because the
      function gets absolute paths;
-   - an import names a file in the workspace root by its absolute path, also as
-     a `file://` URL, or by a relative path that leaves the workspace root and
+   - an import names a file in the worktree root by its absolute path, also as
+     a `file://` URL, or by a relative path that leaves the worktree root and
      comes back. An example is `import '/repo/src/x.js'`. In another worktree,
      this import still means the file in `/repo`;
 4. `true`, when a hook `filter` gives another answer because of a directory above
-   the workspace root. See [Filters](#filters);
+   the worktree root. See [Filters](#filters);
 5. `true`, when Rolldown cannot move a path in an option. See
    [Options](#options).
 
@@ -145,7 +145,7 @@ A module that no hook handled is relocatable, unless 3, 4 or 5 applies.
 ### Filters
 
 A hook `filter` sees the absolute path, so it can match a directory above the
-workspace root. For example, the main worktree is `/home/me/src/repo`, a linked
+worktree root. For example, the main worktree is `/home/me/src/repo`, a linked
 worktree is `/home/me/wt`, and a plugin has the filter `/\/src\//`:
 
 | Module | In `/home/me/src/repo` | In `/home/me/wt` | Shared |
@@ -154,21 +154,23 @@ worktree is `/home/me/wt`, and a plugin has the filter `/\/src\//`:
 | `lib/a.js` | matches, because of the `src` above the repository | does not match | no |
 
 For each module, Rolldown compares the answer of the filter for the complete path
-with the answer for the path relative to the workspace root. If they differ, the
+with the answer for the path relative to the worktree root. If they differ, the
 module gets the value `true`, and the build does not look for a relocatable
 result of it. This check is needed only for filters that match the directory of
-the workspace root itself, so a normal build does no extra work.
+the worktree root itself, so a normal build does no extra work.
 
 ## Paths
 
 Status: `decided`.
 
-### The workspace root
+### The worktree root
 
-The workspace root is the directory that moves as a whole. Everything in it
-keeps its place relative to everything else in it. Rolldown finds it by itself:
+The worktree root is the directory that moves as a whole. Everything in it
+keeps its place relative to everything else in it. Rolldown finds it by itself. It is
+not always the workspace root of the package manager, which can be a directory
+below it:
 
-| `cwd` | Workspace root |
+| `cwd` | Worktree root |
 | --- | --- |
 | in a git worktree | the top directory of that worktree |
 | not in git | `cwd` |
@@ -185,8 +187,8 @@ are not relocatable, and the output is still correct.
 
 ### How paths are saved
 
-Rolldown removes the workspace root from a path when it saves it, and adds the
-current workspace root when it reads it. The rest of Rolldown and the plugins
+Rolldown removes the worktree root from a path when it saves it, and adds the
+current worktree root when it reads it. The rest of Rolldown and the plugins
 see only complete paths.
 
 | Path in `/repo` | Saved as | Read in `/wt` |
@@ -201,8 +203,8 @@ another worktree will exist later.
 The module key of a result that is not relocatable also holds the absolute
 `cwd`, as it is written and as its real path. So no other directory finds it, also when two directories use one `dir`.
 
-The position of `cwd` in the workspace root is part of every module key. So a
-result is never read with a workspace root that does not fit. Two packages of
+The position of `cwd` in the worktree root is part of every module key. So a
+result is never read with a worktree root that does not fit. Two packages of
 one workspace also do not reuse each other's results.
 
 ### Options
@@ -211,10 +213,10 @@ The [options hash](0002-persistent-scan-cache.md#options-hash) treats a path in
 an option in one of two ways:
 
 - **It can be moved.** The option holds a path and nothing else, so the hash
-  uses the path relative to the workspace root. Examples: `input`, the target
+  uses the path relative to the worktree root. Examples: `input`, the target
   of a `resolve.alias`, `tsconfig`, `resolve.modules`, `transform.inject`,
   `output.dir`, a string in `external`.
-- **It cannot be moved.** The workspace root is part of other text: a regular expression,
+- **It cannot be moved.** The worktree root is part of other text: a regular expression,
   a `define` value, `output.banner`, `cacheKey`, or the key of a
   `resolve.alias`. The hash uses the text as it is, so the module key of every
   module is different in each directory, and no other directory finds the
@@ -241,7 +243,7 @@ only one directory loses nothing.
 
 Rolldown cannot see a path in a `cacheKey` that is already a hash. It cannot look
 into a function either. A function in the options, such as `external`, must give
-the same answer when the workspace root is in another directory.
+the same answer when the worktree root is in another directory.
 
 ## Where results are saved
 
@@ -269,7 +271,7 @@ For example, `/wt` is a linked worktree of `/repo`, and the build runs in
 
 The first two rows are the same directory, written in two ways, so they behave
 the same. Rolldown resolves `dir` against `cwd` and removes every `..` first. To
-get the place in the main worktree, Rolldown replaces the workspace
+get the place in the main worktree, Rolldown replaces the worktree
 root in the path, here `/wt`, with the top directory of the main worktree, here
 `/repo`.
 
@@ -321,7 +323,7 @@ two things. If one of them fails, the result cannot be used:
 
 - A resolved file that was at its real path is at its real path here too.
 - For an import of a package, the first `node_modules/<package>` above the
-  importer leads to a place inside the workspace root.
+  importer leads to a place inside the worktree root.
 
 The check covers every link, also one in a source directory. It is not needed for
 a result that this directory saved itself. It is also not needed when

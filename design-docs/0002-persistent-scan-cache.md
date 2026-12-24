@@ -183,7 +183,7 @@ hooks. [Writing](#when-the-cache-is-used) says when Rolldown saves a new
 result.
 
 In the module key and the dependency key, a path inside the
-[workspace root](../glossary.md) is relative to it. Any other path is absolute.
+[worktree root](../glossary.md) is relative to it. Any other path is absolute.
 A result that is not relocatable also has the absolute `cwd` in its module key.
 See
 [0004 Paths](0004-reuse-across-directories.md#paths).
@@ -295,7 +295,7 @@ An example. `a.ts` imports `./b`. A plugin named `theme` transforms `a.ts`,
 registers `/proj/theme.json`, emits `theme.css`, and prints a warning. The
 field names and the JSON form are for reading only. They are not the format
 on disk. The paths are shown complete here. On disk, they are relative to the
-workspace root. See [0004 Paths](0004-reuse-across-directories.md#paths). The
+worktree root. See [0004 Paths](0004-reuse-across-directories.md#paths). The
 saved `meta` and `moduleSideEffects` values are left out. See
 [0003 Saving and reuse](0003-module-meta-and-module-side-effects.md#saving-and-reuse).
 
@@ -730,7 +730,7 @@ Notes:
   This check sees only a file that is gone. A new file that takes over the
   import while the old file stays is not seen. See
   [Inputs that M1 does not track](#caveats).
-- **Paths** are saved relative to the workspace root when they are inside it.
+- **Paths** are saved relative to the worktree root when they are inside it.
   See [0004 How paths are saved](0004-reuse-across-directories.md#how-paths-are-saved).
 
 ### Side effects
@@ -1039,7 +1039,7 @@ stages, such as output file names. Changing one of those causes a miss for
 every module without need. This is safe but wasteful. See
 [Future work](#future-work-1).
 
-Absolute paths in options are hashed relative to the workspace root where that
+Absolute paths in options are hashed relative to the worktree root where that
 is possible. See [0004 Options](0004-reuse-across-directories.md#options).
 
 ### Host inputs
